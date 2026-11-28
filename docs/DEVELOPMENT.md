@@ -29,7 +29,8 @@ helper/                 dvp-gamescope-refresh.c + gamescope-control.xml + build.
 packaging/              flatpak manifest, desktop/metainfo, icons, Steam artwork
 scripts/                build-flatpak, install-steamos, steam_shortcut.py, dev-run
 tools/                  test tooling: make-test-media, headless-run, mpv-ipc.py, mock-opensubtitles.py;
-                        equalize-hrtf.py makes the surround HRTF (D48)
+                        equalize-hrtf.py makes the surround HRTF (D48); deck-sensors.py
+                        logs a Deck's motion sensors (ROADMAP: motion sensors)
 tests/                  unit tests (run inside mpv)
 docs/                   this documentation
 .dev/                   (git-ignored) dev config, resume data, test media, logs

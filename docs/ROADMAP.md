@@ -343,8 +343,10 @@ from v0.9.0 by the owner):
     would read the controller's raw HID reports next to Steam (the sandbox
     has `--device=all`). Open: whether that works while Steam has the
     controller (Linux lets several programs read one hidraw device, so it
-    should). First step: a throwaway program on a Deck that logs the
-    sensors in game mode.
+    should). First step: `tools/deck-sensors.py` on a Deck (read-only):
+    in Konsole, inside the app's Flatpak, and in game mode as a non-Steam
+    game; it reports the rate, whether the motion values are live, and
+    the noise while still.
   - *Motion cues* (the better fit): dots near the screen edges that move
     with the vehicle's braking, acceleration and turns, so the eyes see
     the motion the inner ear feels (the idea of iOS 18's *Vehicle Motion
