@@ -333,6 +333,36 @@ from v0.9.0 by the owner):
   the Flatpak recent enough to pass it through. Can be checked now on a
   Deck: a 23.976 fps film for a few minutes with mpv's stats page (frame
   timing), default against `display_resample = yes`.
+- **Motion sensors in a moving vehicle** (idea, owner, 2026-11-28): use
+  the Deck's gyroscope and accelerometer (in its controller) while
+  watching in a car or bus. An option, off by default; the sensors read
+  only while a video plays with it on.
+  - *Reading them:* in game mode Steam owns the controller, and a
+    non-Steam app gets a virtual gamepad without motion data (Steam Input
+    can only turn the gyro into mouse or stick movement). A small helper
+    would read the controller's raw HID reports next to Steam (the sandbox
+    has `--device=all`). Open: whether that works while Steam has the
+    controller (Linux lets several programs read one hidraw device, so it
+    should). First step: a throwaway program on a Deck that logs the
+    sensors in game mode.
+  - *Motion cues* (the better fit): dots near the screen edges that move
+    with the vehicle's braking, acceleration and turns, so the eyes see
+    the motion the inner ear feels (the idea of iOS 18's *Vehicle Motion
+    Cues*; how well it works is not established). The movements are slow,
+    so latency doesn't matter; drawn on the OSD, the video untouched.
+    Needs gravity taken out of the accelerometer reading (orientation from
+    the gyroscope, a standard filter).
+  - *Stabilizing the picture* (doubtful): shifting the video against the
+    Deck's shake (as in the NoShake research on phones, 2009) can only
+    cancel small, fast shakes of the Deck relative to the eyes, and the
+    sensors measure the Deck alone. Latency decides it: sensor to screen
+    through mpv and gamescope is roughly 20–35 ms (estimated); with 25 ms
+    the shift cancels about 70% of a 2 Hz sway, about 25% of a 5 Hz shake,
+    and makes anything above about 7 Hz worse, where road and hand
+    vibration mostly is (calculated, not measured). It also needs a few
+    percent of zoom for margins, redraws at the sensor rate instead of the
+    film's (battery), and the accelerometer drifts within seconds as a
+    position. Only after measuring the latency on a Deck.
 - **Thumbnails / posters** in the browser.
 - **Touchscreen** input.
 - **arm64 build** (low priority; only once there is an arm64 device to
