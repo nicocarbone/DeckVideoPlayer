@@ -262,10 +262,11 @@ tried the changes on a Deck.
 
 Since v0.10.0 (for the next release): quick flicks of the left stick
 skipped lines on a Deck (the D-pad didn't), because mpv's stick keys
-sent stray presses; mpv is patched so an axis presses once past 67 % and
-lets go under 50 % (D97). Reproduced and checked in headless gamescope
-with a virtual controller replaying made-up stick traces; still to try
-on a Deck.
+sent stray presses; mpv is patched so each stick is a four-way control
+holding one direction, pressed past 67 % and let go under 50 % (D97;
+four-way after the sixteenth audit, D98). Reproduced and checked in
+headless gamescope with a virtual controller replaying made-up stick
+and trigger traces; still to try on a Deck.
 
 v0.11.0 (planned): the first version published in the app's own Flatpak
 repository on GitHub Pages (D81), so installs update themselves (moved

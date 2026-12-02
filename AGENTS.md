@@ -68,7 +68,8 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
 - Every config key goes through `SCHEMA` in `config.lua`, the documented
   `config.ini` template and `docs/CONFIGURATION.md`.
 - New pure logic gets unit tests: Lua in `tests/run.lua`, Python helpers in
-  `tests/test_steam_shortcut.py` (both run by `tests/run.sh`).
+  `tests/test_steam_shortcut.py`, the mpv patch's stick logic in
+  `tests/test_gamepad_axes.c` (all run by `tests/run.sh`).
 - Keep the controls consistent: if you change a button, update the hint
   bars, `help()` in `main.lua`, README and `docs/DECISIONS.md` D10.
 - Don't touch the user's real `~/.config/deckvideoplayer` or Steam files in
@@ -276,9 +277,12 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
 - Since v0.10.0 (not released): quick flicks of the left stick skipped
   lines on a Deck while the D-pad didn't. mpv's stick keys sent stray
   presses, so mpv is patched (D97,
-  `packaging/flatpak/patches/mpv-gamepad-axes.patch`). Reproduced and
-  checked in headless gamescope with a virtual controller
-  (`tools/virtual-gamepad.c`, `GAMEPAD_TRACE`). Not yet tried on a Deck.
+  `packaging/flatpak/patches/mpv-gamepad-axes.patch`); after the
+  sixteenth audit each stick is a four-way control holding one direction
+  (D98, `analog_key` in the header the patch adds, unit-tested from the
+  patch). Reproduced and checked in headless gamescope with a virtual
+  controller (`tools/virtual-gamepad.c`, `GAMEPAD_TRACE`). The owner has
+  the D97 test build; the D98 one is not yet tried on a Deck.
 - Planned: see `docs/ROADMAP.md`. Next, in order: rename library sources
   (the UI's first text field), in-app SMB (libsmb2 helper), NFS,
   copies from network shares, next episode from *Continue watching*.

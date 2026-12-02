@@ -144,11 +144,12 @@ def main():
                     got = fetch_file(src["url"], src.get("sha256"), os.path.join(top, folder), fname)
                     index.append(f"| {name} | {src['url']} | `{src.get('sha256', '')}` | `{folder}/{got}` |")
                 elif kind == "patch":
-                    # A patch of ours, in this repository (deckvideoplayer/),
-                    # applied to the module's source above.
-                    rel = os.path.normpath(os.path.join("packaging", "flatpak", src["path"]))
-                    log("patch", name, rel)
-                    index.append(f"| {name} | patch from this repository | - | `deckvideoplayer/{rel}` |")
+                    # Patches of ours, in this repository (deckvideoplayer/),
+                    # applied to the module's source above ("path" or "paths").
+                    for path in src.get("paths") or [src["path"]]:
+                        rel = os.path.normpath(os.path.join("packaging", "flatpak", path))
+                        log("patch", name, rel)
+                        index.append(f"| {name} | patch from this repository | - | `deckvideoplayer/{rel}` |")
                 elif kind == "dir":
                     log("app", name, "git archive", head[:12])
                     dest = os.path.join(top, "deckvideoplayer")

@@ -76,6 +76,10 @@ def gamescope_screenshot(path):
     time.sleep(0.8)  # gamescope writes the file asynchronously
 
 
+class StepFailed(Exception):
+    """A step that can't go on: mpv is told to quit, and the exit status is 1."""
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
@@ -84,6 +88,13 @@ def main():
         run_steps(sock, sys.argv[2:])
     except (BrokenPipeError, ConnectionResetError):
         print("mpv exited (IPC connection closed)", file=sys.stderr)
+    except StepFailed as e:
+        print("FAILED:", e, file=sys.stderr)
+        try:
+            command(sock, ["quit"])
+        except OSError:
+            pass
+        sys.exit(1)
 
 
 def run_steps(sock, steps):
@@ -112,11 +123,19 @@ def run_steps(sock, steps):
         elif kind == "gamepad":
             go = os.environ.get("DVP_GAMEPAD_GO")
             if not go:
-                sys.exit("gamepad: needs GAMEPAD_TRACE (tools/headless-run.sh)")
+                raise StepFailed("gamepad: needs GAMEPAD_TRACE (tools/headless-run.sh)")
             open(go, "w").close()
             deadline = time.time() + float(value or 60)
             while not os.path.exists(go + ".done") and time.time() < deadline:
                 time.sleep(0.05)
+            try:
+                with open(go + ".done") as f:
+                    result = f.read().strip()
+            except OSError:
+                raise StepFailed("gamepad: the replay didn't end in time (no virtual "
+                                 "controller? see the app log for virtual-gamepad lines)")
+            if result != "ok":
+                raise StepFailed("gamepad: " + result)
             time.sleep(0.5)  # the last moves' redraw
             continue
         else:

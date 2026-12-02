@@ -1,12 +1,100 @@
 # Code Audit: Findings & Optimization Opportunities
 
-**Status review (2026-12-02, v0.10.0 work):** every finding in Parts I–XV was checked
+**Status review (2026-12-02, after v0.10.0):** every finding in Parts I–XVI was checked
 against the code. Each has a **Status** line: *Solved*, *Partly solved*
 (the rest declined, with the reason), *Not solved (declined)* with the
 reason, *Accepted (by design)*, or *Not a bug* (the finding doesn't match the code). The reasoning for each part is in
 `docs/DECISIONS.md` (Part I: D20–D26, II: D35, III: D39, IV: D40, V: D45,
 VI: D49, VII: D53, VIII: D59, IX: D68, X: D70, XI: D78, XII: D80, XIII: D85,
-XIV: D92, XV: D96).
+XIV: D92, XV: D96, XVI: D98).
+
+---
+
+# Part XVI — Gamepad Axis Patch & Virtual Controller Harness Audit (`D97`, 2026-12-02)
+
+All `1225` Lua checks and `30` Python tests in `tests/run.sh` pass. Commit `d9516e5` (`D97`: `packaging/flatpak/patches/mpv-gamepad-axes.patch`, `tools/virtual-gamepad.c`, `tools/gamepad-trace.py`, `tools/build-virtual-gamepad.sh`, `tools/headless-run.sh`, `tools/mpv-ipc.py`, `scripts/make-source-archive.py`, `THIRD_PARTY_NOTICES.md`, and `dvp/input.lua`) was audited against mpv `v0.41.0`'s `input/sdl_gamepad.c` and `input/input.c`:
+* **Core mpv patch (`packaging/flatpak/patches/mpv-gamepad-axes.patch`):** Applies cleanly with zero fuzz (`patch --fuzz=0 -p1`) to mpv `v0.41.0`'s `input/sdl_gamepad.c`, directly fixing the root cause in `input/input.c:interpret_key` (where any `MP_KEY_STATE_UP` clears `ictx->last_key_down`). Verified in C: press thresholds are symmetric at `±21954` (`32767 * 0.67f`), release at `±16383` (`32767 * 0.5f`), `INT16_MIN` (`-32768`) does not overflow, trigger negative values (`map[1] == INVALID_KEY`) safely map to `0`, positive-to-negative slams emit `UP` then `DOWN`, `axis` is bounds-checked (`0 <= axis < SDL_CONTROLLER_AXIS_MAX`), and `release_axes(src)` clears held keys on disconnect and thread exit.
+* **GPL & security check:** `THIRD_PARTY_NOTICES.md` documents the modified mpv and patch path, `scripts/make-source-archive.py` indexes the patch in the source archive, and the `LD_PRELOAD` virtual controller helper is dev-only (never shipped in the Flatpak).
+
+Below are the verified edge cases, bugs, and hygiene improvements found in `D97`.
+
+---
+
+## 1. mpv Patch (`packaging/flatpak/patches/mpv-gamepad-axes.patch`)
+
+### 1.1. `input/sdl_gamepad.c`: Diagonal stick flicks cross both axes (`0.67 < cos 45°`), and straightening a diagonal hold kills auto-repeat
+
+* **Severity:** Medium (UX / Input Edge Case)
+* **Location:** `packaging/flatpak/patches/mpv-gamepad-axes.patch` (`axis_key` lines 113–127, `handle_axis` lines 132–158)
+* **Problem:**
+  1. Because `LEFTX` and `LEFTY` are evaluated independently against a square `0.67` threshold on a circular analog stick (`cos 45° ≈ 0.707 > 0.67`), a rim flick within `~42°–48°` crosses both axes, firing both vertical (`up`/`down`) and horizontal (`left`/`right` — Page Up/Down in the library, Seek ±10 s during playback, Adjust in menus).
+  2. Verified in C against mpv's `interpret_key` rule: pushing diagonally (`X = 24000, Y = 24000` → `LEFT_STICK_DOWN`, then `LEFT_STICK_RIGHT`) and then straightening the thumb back to straight down (`X = 14000, Y = 31000`) causes `LEFTX` to emit `LEFT_STICK_RIGHT | UP`, which clears `ictx->last_key_down = 0`, while `p->axis_key[LEFTY]` remains `LEFT_STICK_DOWN`. Auto-repeat stops completely while the stick is still held all the way down until the user releases below 50% and presses again.
+  *(Note: D97 already notes diagonal double-presses as a known trade-off of per-axis tracking.)*
+* **Suggested Fix:** If diagonal misfires or stopped repeats show up in on-device Deck testing, track each 2D stick (`LEFTX`/`LEFTY`, `RIGHTX`/`RIGHTY`) as a single dominant-axis 4-way vector (radial press/release thresholds + dominant axis with angular/axis hysteresis) so a stick holds at most one directional key at a time.
+
+> **Status: Solved** (D98), without waiting for the Deck. Both confirmed with the D97 build and new traces: three flicks 44° off straight down ended on the first line instead of the 4th (page jumps), and a hold straightened after 0.2 s on the 10th instead of the 6th. Each stick is now a four-way control holding at most one key: the larger axis's direction, pressed past 67 % and kept until that axis is back under 50 %, switched only when the other axis is past 67 % and 20 % further out (about 54° along the rim, back at 36°). The choice is `analog_key` in `input/sdl_gamepad_analog.h`, a header the patch adds, unit-tested straight from the patch (`tests/test_gamepad_axes.c`, 25 checks). With the rebuilt Flatpak the same traces leave the 4th and the 6th line.
+
+---
+
+### 1.2. `input/sdl_gamepad.c`: `handle_axis` does not guard `if (!p->controller)`, and unbound `RIGHT_STICK_*` deflections >67% still cancel held repeats
+
+* **Severity:** Low (Defensive / Minor)
+* **Location:** `packaging/flatpak/patches/mpv-gamepad-axes.patch` (`handle_axis` lines 132–140, `analog_map` lines 54–66)
+* **Notes:**
+  1. Adding `if (!p->controller) return;` in `handle_axis` guards against any stale `SDL_CONTROLLERAXISMOTION` event setting `p->axis_key[axis]` after `remove_gamepad` sets `p->controller = NULL`.
+  2. Deflecting the unbound right stick past 67% still sends `RIGHT_STICK_* | DOWN/UP` to `interpret_key`, cancelling any held left-stick/D-pad auto-repeat (much better than upstream's 6% threshold, and expected for a general mpv patch).
+
+> **Status: Solved** (D98), (2) accepted. (1) `handle_axis` returns once the controller is gone, so an event already queued can't press a key that nothing would release. (2) As expected: the right stick ends a held key like any other button, and anyone binding it needs its keys.
+
+---
+
+## 2. Virtual Gamepad Test Harness & Build Tooling (Dev-Only)
+
+### 2.1. `tools/virtual-gamepad.c`: Error-path 60 s hangs, resource leaks, `sleep_ms` rounding / `EINTR`, and `dlsym` / `mark` edge cases
+
+* **Severity:** Medium (Test Tool Bug)
+* **Location:** `tools/virtual-gamepad.c` (`sleep_ms` lines 36–44, `replay` lines 46–94, `SDL_InitSubSystem` lines 96–120)
+* **Problems:**
+  1. **60 s hang + handle leak on open failure (lines 53–58):** If `SDL_JoystickOpen(vindex)` succeeds and `fopen(trace, "r")` fails (or vice versa), `replay()` returns without closing whichever handle succeeded and without writing `FILE.done`, causing `tools/mpv-ipc.py`'s `gamepad:` step to hang for the full 60 s timeout.
+  2. **Unclosed joystick on normal exit (lines 84–93):** `SDL_JoystickClose(joy)` is never called when replay finishes.
+  3. **`sleep_ms` rounding & `EINTR` (lines 36–44):** `(long)((ms - ts.tv_sec * 1000.0) * 1e6)` can round up to `1000000000L` for values just below a whole second (causing `nanosleep` to fail immediately with `EINVAL`), and `nanosleep` does not retry on `EINTR`.
+  4. **`dlsym` NULL check & `mark` output (lines 81, 100):** `dlsym(RTLD_NEXT, "SDL_InitSubSystem")` is not checked for `NULL` before calling `real(flags)`, and `mark` lines without a trailing newline (or lines `>= 256` bytes split by `fgets`) can corrupt stderr or parse the tail as another command.
+* **Suggested Fix:** Close `joy` and `f` on all exit paths, always write `FILE.done` (or fail loudly), clamp `tv_nsec` to `[0, 999999999]` and loop `nanosleep` on `EINTR`, check `real != NULL`, and trim/append `\n` on `mark` lines.
+
+> **Status: Solved** (D98). All four. `FILE.done` holds `ok` or `error: …`, and the `gamepad:` step fails on an error (checked: a deleted trace fails the run after 4 s). The joystick and file are closed. `nanosleep` is clamped and resumed after a signal. A missing `SDL_InitSubSystem` is reported. Marks are trimmed and end with a newline, and the rest of an overlong line is dropped.
+
+---
+
+### 2.2. `tools/mpv-ipc.py`: `gamepad:` step silently succeeds on timeout
+
+* **Severity:** Low–Medium (Test Tool Bug)
+* **Location:** `tools/mpv-ipc.py` (`run_steps`, lines 112–121)
+* **Problem:** If `go + ".done"` never appears before `deadline`, the `while` loop ends normally and continues with exit status `0`, silently masking a failed or hung virtual-controller replay.
+* **Suggested Fix:** Check `if not os.path.exists(go + ".done"): sys.exit("gamepad: replay timed out")` right after the loop.
+
+> **Status: Solved** (D98). A timeout or an `error:` result fails the step. Exiting alone would have left mpv running and been ignored: `tools/headless-run.sh` ran `mpv-ipc.py … || true`. So a failed step tells mpv to quit and exits 1, and `headless-run.sh` now fails when `mpv-ipc.py` does (checked: a replay too slow for `gamepad:2` fails the run after 7 s).
+
+---
+
+### 2.3. Build & Packaging Script Hygiene (`tools/build-virtual-gamepad.sh`, `scripts/make-source-archive.py`, `tools/gamepad-trace.py`)
+
+* **Severity:** Low (Hygiene)
+* **Location:**
+  * `tools/build-virtual-gamepad.sh` line 12: `[ "$out" -nt "$src" ]` does not rebuild `.dev/virtual-gamepad.so` if `runtime-version` in the Flatpak manifest changes; also check `[ "$out" -nt "$manifest" ]` (or stamp the runtime version).
+  * `scripts/make-source-archive.py` lines 146–151: handles `src["path"]` (singular), not Flatpak's plural `src["paths"]` list if multiple patches are ever combined in one `type: patch` source entry.
+  * `tools/gamepad-trace.py`: consider adding `trigger` and `diagonal` presets so those paths stay covered as repeatable regression traces.
+
+> **Status: Solved** (D98). The library is rebuilt when the manifest's runtime version changes (a `.runtime` stamp next to it). The source archive lists a `patch` source's `paths` as well as its `path`. New traces: `diagonal`, `straighten` (a diagonal hold straightened) and `trigger`. Writing `trigger` found a mistake in the tool: SDL reads a virtual controller's raw trigger axis as 0…32767, so raw 0 was half pulled and D97's R2 check never let go. Traces now write raw values; two slow, noisy pulls give two presses (chapter 0 to 2).
+
+---
+
+## 3. D97 (Part XVI) Summary Checklist
+
+> Done in D98 (the four-way sticks without waiting for the Deck).
+
+- [x] **mpv Patch (`packaging/flatpak/patches/mpv-gamepad-axes.patch`):** Add `if (!p->controller) return;` in `handle_axis`; if diagonal misfires or stopped repeats on straightening appear on a Deck, consider tracking each 2D stick as a single dominant-axis 4-way vector.
+- [x] **Virtual Gamepad Harness (`tools/virtual-gamepad.c`, `tools/mpv-ipc.py`):** Close `joy`/`f` on all paths, write `.done` even on error (and fail on timeout in `mpv-ipc.py`), clamp `tv_nsec` + retry `EINTR` in `sleep_ms`, check `dlsym` for `NULL`, and ensure newline on `mark`.
+- [x] **Build / Archive Tooling (`tools/build-virtual-gamepad.sh`, `scripts/make-source-archive.py`, `tools/gamepad-trace.py`):** Rebuild `.dev/virtual-gamepad.so` when the manifest's runtime version changes, support `paths` list in `make-source-archive.py`, and optionally add `trigger` / `diagonal` presets to `gamepad-trace.py`.
 
 ---
 

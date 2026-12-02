@@ -59,7 +59,11 @@ Edit Lua files and restart. There is no build step for the UI.
 tests/run.sh        # "[run] N checks, 0 failures" + "Ran N tests … OK"; exit code 0/1
 ```
 
-Two suites:
+Suites:
+- `tests/test_gamepad_axes.c` covers `analog_key`, the stick and trigger
+  logic of the mpv patch (D97, D98). `run.sh` takes the header the patch
+  adds out of the patch and builds the test with `cc` (skipped without a
+  C compiler).
 - `tests/test_steam_shortcut.py` (Python `unittest`) covers the Steam helper:
   byte-identical VDF round trip including uint64 values, idempotent
   add/remove, and a failed save leaving `shortcuts.vdf` intact. Runs under a
@@ -186,9 +190,13 @@ MODE=flatpak HDR=1 DEVICE=deck-oled tools/headless-run.sh -- key:DOWN key:DOWN k
 # Controller input (D97): a virtual controller replays a made-up trace of
 # stick or button values into the Flatpak's mpv (MODE=flatpak only: distro
 # mpv has no SDL gamepad). Needs the Flatpak's SDK, which builds
-# .dev/virtual-gamepad.so on first use. Each of dpad, straight, wobble,
-# edge and updown with COUNT 3 should leave the 4th row of the library
-# selected; add MPV_EXTRA=--msg-level=input=trace to see mpv's key events.
+# .dev/virtual-gamepad.so on first use (rebuilt when the source or the
+# runtime version changes). Each of dpad, straight, wobble, edge, updown
+# and diagonal with COUNT 3 should leave the 4th row of the library
+# selected; straighten 3 the same row as hold 5 (the 6th); trigger 2 while
+# the Sintel trailer of the screenshot library plays (MEDIA=.dev/screens/Videos,
+# key:DOWN x3, key:ENTER) chapter 2. A failed replay fails the run. Add
+# MPV_EXTRA=--msg-level=input=trace to see mpv's key events.
 tools/gamepad-trace.py wobble 3 > .dev/wobble.trace
 GAMEPAD_TRACE=.dev/wobble.trace MODE=flatpak tools/headless-run.sh -- sleep:1 gamepad: gshot:/tmp/pad.png
 ```

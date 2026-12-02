@@ -237,8 +237,11 @@ key. The two gamepad triggers (`ANALOG`) get complex bindings instead: the
 pure `trigger_pull(st, event, now)` counts a down as a pull only after
 `SETTLE` (0.12 s) without events of that trigger and `COOLDOWN` (0.25 s)
 after its last pull (D90). The sticks need nothing here: the Flatpak's mpv
-is patched so an axis sends one key down past 67 % and one key up under
-50 % (`packaging/flatpak/patches/mpv-gamepad-axes.patch`, D97).
+is patched so each stick is a four-way control holding one key, pressed
+past 67 % and let go under 50 %, and each trigger likewise
+(`packaging/flatpak/patches/mpv-gamepad-axes.patch`, D97, D98; the choice
+is `analog_key` in the `input/sdl_gamepad_analog.h` it adds, unit-tested
+by `tests/test_gamepad_axes.c`).
 
 ## `dvp/library.lua`: sources and listings
 

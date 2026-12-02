@@ -8,85 +8,193 @@ direction, and the next value of its axis pressed it again; values
 wavering around the threshold did the same. On a Steam Deck a quick flick
 of the left stick moved a list by several lines (the D-pad was fine).
 
-Each axis now remembers the key it holds: it sends a key down when it goes
-past 67% and a key up for that key only when it comes back under 50%.
+Each stick is now a four-way control holding at most one key: the
+direction of its larger axis, pressed past 67% and let go under 50%
+(or when the other axis is past 67% and 20% further out). A trigger
+presses past 67% and lets go under 50%. A key up goes only for the key
+that was pressed, and no keys come after the controller is removed.
 
-Deck Video Player, D97. Applied to mpv v0.41.0 by the Flatpak manifest.
+The choice of key is in a new header, input/sdl_gamepad_analog.h, which
+Deck Video Player's tests/run.sh unit-tests straight from this patch.
 
+Deck Video Player, D97 and D98. Applied to mpv v0.41.0 by the Flatpak
+manifest.
+
+--- /dev/null
++++ b/input/sdl_gamepad_analog.h
+@@ -0,0 +1,74 @@
++/*
++ * This file is part of mpv. Added for Deck Video Player (2026-12-02,
++ * its decisions D97 and D98), for input/sdl_gamepad.c.
++ *
++ * mpv is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * mpv is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with mpv.  If not, see <http://www.gnu.org/licenses/>.
++ */
++
++#pragma once
++
++#include <stdlib.h>
++
++// A stick or trigger: its axes and, for each, the keys of its negative and
++// positive directions. A trigger has one axis (axis[1] is -1); a key is -1
++// where there is none.
++struct analog_control {
++    int axis[2];
++    int key[2][2];
++};
++
++// The key a stick or trigger holds after its axis values v (v[1] is 0 for
++// a trigger), when it held `held` (0 for none).
++//
++// The stock code sent a key up for every small value of any axis, and the
++// input core releases the held key on any key up: a little sideways move
++// of a stick ended a held direction, and the next value pressed it again
++// (a flick of a stick moved a list by several lines). Values wavering
++// around the single threshold did the same.
++//
++// Now each stick is a four-way control holding at most one key. It presses
++// the direction of its larger axis when that axis goes past 67% of its
++// range and keeps it until that axis comes back under 50%, or until the
++// other axis is past 67% and 20% further out than it (turning the stick
++// along its rim). So a diagonal flick presses one direction, and
++// straightening a diagonal hold keeps it. A trigger presses past 67% and
++// lets go under 50%.
++static int analog_key(const struct analog_control *c, const int v[2], int held)
++{
++    const int press = 32767 * 67 / 100;
++    const int release = 32767 / 2;
++    const int margin = 32767 / 5;
++    int stick = c->axis[1] >= 0;
++
++    for (int i = 0; i < 2; i++) {
++        for (int dir = 0; dir < 2; dir++) {
++            if (!held || c->key[i][dir] != held)
++                continue;
++            int amount = dir ? v[i] : -v[i];
++            if (amount < release)
++                break;
++            int other = stick ? abs(v[1 - i]) : 0;
++            if (other < press || other < amount + margin)
++                return held;
++            int key = c->key[1 - i][v[1 - i] > 0];
++            return key < 0 ? 0 : key;
++        }
++    }
++
++    int i = stick && abs(v[1]) > abs(v[0]) ? 1 : 0;
++    int key = c->key[i][v[i] > 0];
++    if (abs(v[i]) >= press && key >= 0)
++        return key;
++    return 0;
++}
 --- a/input/sdl_gamepad.c
 +++ b/input/sdl_gamepad.c
-@@ -27,6 +27,8 @@
+@@ -23,10 +23,18 @@
+ #include "common/msg.h"
+ #include "input.h"
+ #include "input/keycodes.h"
++#include "input/sdl_gamepad_analog.h"
+ #include "osdep/threads.h"
  
++// The two sticks and the two triggers (Deck Video Player, D97/D98).
++#define ANALOG_CONTROLS 4
++
  struct gamepad_priv {
      SDL_GameController *controller;
-+    // The key each axis holds down, or 0.
-+    int axis_key[SDL_CONTROLLER_AXIS_MAX];
++    // The latest value of each axis, and the key each stick or trigger
++    // holds down (0 for none).
++    int axis_value[SDL_CONTROLLER_AXIS_MAX];
++    int held_key[ANALOG_CONTROLS];
  };
  
  static Uint32 gamepad_cancel_wakeup;
-@@ -58,47 +60,27 @@
+@@ -58,47 +66,25 @@
      { SDL_CONTROLLER_BUTTON_DPAD_RIGHT, MP_KEY_GAMEPAD_DPAD_RIGHT },
  };
  
 -static const int analog_map[][5] = {
-+static const int analog_map[][3] = {
-     // 0 -> sdl enum
+-    // 0 -> sdl enum
 -    // 1 -> negative state
 -    // 2 -> neutral-negative state
 -    // 3 -> neutral-positive state
 -    // 4 -> positive state
-+    // 1 -> key for the negative direction
-+    // 2 -> key for the positive direction
-     { SDL_CONTROLLER_AXIS_LEFTX,
+-    { SDL_CONTROLLER_AXIS_LEFTX,
 -        MP_KEY_GAMEPAD_LEFT_STICK_LEFT | MP_KEY_STATE_DOWN,
 -        MP_KEY_GAMEPAD_LEFT_STICK_LEFT | MP_KEY_STATE_UP,
 -        MP_KEY_GAMEPAD_LEFT_STICK_RIGHT | MP_KEY_STATE_UP,
 -        MP_KEY_GAMEPAD_LEFT_STICK_RIGHT | MP_KEY_STATE_DOWN },
-+        MP_KEY_GAMEPAD_LEFT_STICK_LEFT, MP_KEY_GAMEPAD_LEFT_STICK_RIGHT },
- 
-     { SDL_CONTROLLER_AXIS_LEFTY,
+-
+-    { SDL_CONTROLLER_AXIS_LEFTY,
 -        MP_KEY_GAMEPAD_LEFT_STICK_UP | MP_KEY_STATE_DOWN,
 -        MP_KEY_GAMEPAD_LEFT_STICK_UP | MP_KEY_STATE_UP,
 -        MP_KEY_GAMEPAD_LEFT_STICK_DOWN | MP_KEY_STATE_UP,
 -        MP_KEY_GAMEPAD_LEFT_STICK_DOWN | MP_KEY_STATE_DOWN },
-+        MP_KEY_GAMEPAD_LEFT_STICK_UP, MP_KEY_GAMEPAD_LEFT_STICK_DOWN },
- 
-     { SDL_CONTROLLER_AXIS_RIGHTX,
+-
+-    { SDL_CONTROLLER_AXIS_RIGHTX,
 -        MP_KEY_GAMEPAD_RIGHT_STICK_LEFT | MP_KEY_STATE_DOWN,
 -        MP_KEY_GAMEPAD_RIGHT_STICK_LEFT | MP_KEY_STATE_UP,
 -        MP_KEY_GAMEPAD_RIGHT_STICK_RIGHT | MP_KEY_STATE_UP,
 -        MP_KEY_GAMEPAD_RIGHT_STICK_RIGHT | MP_KEY_STATE_DOWN },
-+        MP_KEY_GAMEPAD_RIGHT_STICK_LEFT, MP_KEY_GAMEPAD_RIGHT_STICK_RIGHT },
- 
-     { SDL_CONTROLLER_AXIS_RIGHTY,
+-
+-    { SDL_CONTROLLER_AXIS_RIGHTY,
 -        MP_KEY_GAMEPAD_RIGHT_STICK_UP | MP_KEY_STATE_DOWN,
 -        MP_KEY_GAMEPAD_RIGHT_STICK_UP | MP_KEY_STATE_UP,
 -        MP_KEY_GAMEPAD_RIGHT_STICK_DOWN | MP_KEY_STATE_UP,
 -        MP_KEY_GAMEPAD_RIGHT_STICK_DOWN | MP_KEY_STATE_DOWN },
-+        MP_KEY_GAMEPAD_RIGHT_STICK_UP, MP_KEY_GAMEPAD_RIGHT_STICK_DOWN },
- 
-     { SDL_CONTROLLER_AXIS_TRIGGERLEFT,
+-
+-    { SDL_CONTROLLER_AXIS_TRIGGERLEFT,
 -        INVALID_KEY,
 -        INVALID_KEY,
 -        MP_KEY_GAMEPAD_LEFT_TRIGGER | MP_KEY_STATE_UP,
 -        MP_KEY_GAMEPAD_LEFT_TRIGGER | MP_KEY_STATE_DOWN },
-+        INVALID_KEY, MP_KEY_GAMEPAD_LEFT_TRIGGER },
- 
-     { SDL_CONTROLLER_AXIS_TRIGGERRIGHT,
+-
+-    { SDL_CONTROLLER_AXIS_TRIGGERRIGHT,
 -        INVALID_KEY,
 -        INVALID_KEY,
 -        MP_KEY_GAMEPAD_RIGHT_TRIGGER | MP_KEY_STATE_UP,
 -        MP_KEY_GAMEPAD_RIGHT_TRIGGER | MP_KEY_STATE_DOWN },
-+        INVALID_KEY, MP_KEY_GAMEPAD_RIGHT_TRIGGER },
++// sdl_gamepad_analog.h takes -1 for "no axis" and "no key".
++_Static_assert(SDL_CONTROLLER_AXIS_INVALID == -1 && INVALID_KEY == -1, "-1 for none");
++
++static const struct analog_control analog_map[ANALOG_CONTROLS] = {
++    { { SDL_CONTROLLER_AXIS_LEFTX, SDL_CONTROLLER_AXIS_LEFTY },
++      { { MP_KEY_GAMEPAD_LEFT_STICK_LEFT, MP_KEY_GAMEPAD_LEFT_STICK_RIGHT },
++        { MP_KEY_GAMEPAD_LEFT_STICK_UP, MP_KEY_GAMEPAD_LEFT_STICK_DOWN } } },
++
++    { { SDL_CONTROLLER_AXIS_RIGHTX, SDL_CONTROLLER_AXIS_RIGHTY },
++      { { MP_KEY_GAMEPAD_RIGHT_STICK_LEFT, MP_KEY_GAMEPAD_RIGHT_STICK_RIGHT },
++        { MP_KEY_GAMEPAD_RIGHT_STICK_UP, MP_KEY_GAMEPAD_RIGHT_STICK_DOWN } } },
++
++    { { SDL_CONTROLLER_AXIS_TRIGGERLEFT, SDL_CONTROLLER_AXIS_INVALID },
++      { { INVALID_KEY, MP_KEY_GAMEPAD_LEFT_TRIGGER },
++        { INVALID_KEY, INVALID_KEY } } },
++
++    { { SDL_CONTROLLER_AXIS_TRIGGERRIGHT, SDL_CONTROLLER_AXIS_INVALID },
++      { { INVALID_KEY, MP_KEY_GAMEPAD_RIGHT_TRIGGER },
++        { INVALID_KEY, INVALID_KEY } } },
  };
  
  static int lookup_button_mp_key(int sdl_key)
-@@ -111,40 +93,61 @@
+@@ -111,40 +97,47 @@
      return INVALID_KEY;
  }
  
 -static int lookup_analog_mp_key(int sdl_key, int16_t value)
--{
++// Changed for Deck Video Player (2026-12-02): each stick or trigger holds
++// at most one key, chosen by analog_key() (sdl_gamepad_analog.h), and a key
++// up goes only for the key it pressed. No keys once the controller is gone.
++static void handle_axis(struct mp_input_src *src, int axis, int value)
+ {
 -    const int sdl_axis_max = 32767;
 -    const int negative = 1;
 -    const int negative_neutral = 2;
@@ -101,76 +209,58 @@ Deck Video Player, D97. Applied to mpv v0.41.0 by the Flatpak manifest.
 -    if (value < noise_threshold && value > -noise_threshold) {
 -        return INVALID_KEY;
 -    }
--
++    struct gamepad_priv *p = src->priv;
+ 
 -    int state = value > 0 ? positive_neutral : negative_neutral;
-+// Changed for Deck Video Player (2026-12-02). An axis presses its key past
-+// 67% of its range and releases it below 50%, so values wavering around one
-+// threshold don't press it again and again. It sends a key up only for the
-+// key it pressed: the input core releases the held key on any key up, so
-+// the key ups sent for every small move of the other axis (or of the other
-+// stick) ended a held direction, and the next value of its axis pressed it
-+// again: a flick of a stick moved a list by several lines.
-+static int axis_key(const int *map, int held, int value)
-+{
-+    const float press = 32767 * 0.67f;
-+    const float release = 32767 * 0.5f;
-+
-+    if (value >= press)
-+        return map[2];
-+    if (value <= -press)
-+        return map[1] == INVALID_KEY ? 0 : map[1];
-+    if (held && held == map[2] && value >= release)
-+        return held;
-+    if (held && held == map[1] && value <= -release)
-+        return held;
-+    return 0;
-+}
++    if (!p->controller || axis < 0 || axis >= SDL_CONTROLLER_AXIS_MAX)
++        return;
++    p->axis_value[axis] = value;
  
 -    if (value >= sdl_axis_max - activation_threshold) {
 -        state = positive;
--    }
-+static void handle_axis(struct mp_input_src *src, int axis, int value)
-+{
-+    struct gamepad_priv *p = src->priv;
- 
--    if (value <= activation_threshold - sdl_axis_max) {
--        state = negative;
--    }
-+    if (axis < 0 || axis >= SDL_CONTROLLER_AXIS_MAX)
-+        return;
- 
-     for (int i = 0; i < MP_ARRAY_SIZE(analog_map); i++) {
--        if (analog_map[i][0] == sdl_key) {
--            return analog_map[i][state];
-+        if (analog_map[i][0] == axis) {
-+            int held = p->axis_key[axis];
-+            int key = axis_key(analog_map[i], held, value);
-+            if (key == held)
-+                return;
++    for (int n = 0; n < ANALOG_CONTROLS; n++) {
++        const struct analog_control *c = &analog_map[n];
++        if (c->axis[0] != axis && c->axis[1] != axis)
++            continue;
++        int v[2] = { p->axis_value[c->axis[0]],
++                     c->axis[1] == SDL_CONTROLLER_AXIS_INVALID ? 0 : p->axis_value[c->axis[1]] };
++        int held = p->held_key[n];
++        int key = analog_key(c, v, held);
++        if (key != held) {
 +            if (held)
 +                mp_input_put_key(src->input_ctx, held | MP_KEY_STATE_UP);
 +            if (key)
 +                mp_input_put_key(src->input_ctx, key | MP_KEY_STATE_DOWN);
-+            p->axis_key[axis] = key;
-+            return;
-         }
++            p->held_key[n] = key;
++        }
++        return;
      }
 +}
  
--    return INVALID_KEY;
+-    if (value <= activation_threshold - sdl_axis_max) {
+-        state = negative;
+-    }
 +static void release_axes(struct mp_input_src *src)
 +{
 +    struct gamepad_priv *p = src->priv;
-+
-+    for (int i = 0; i < SDL_CONTROLLER_AXIS_MAX; i++) {
-+        if (p->axis_key[i])
-+            mp_input_put_key(src->input_ctx, p->axis_key[i] | MP_KEY_STATE_UP);
-+        p->axis_key[i] = 0;
-+    }
+ 
+-    for (int i = 0; i < MP_ARRAY_SIZE(analog_map); i++) {
+-        if (analog_map[i][0] == sdl_key) {
+-            return analog_map[i][state];
+-        }
++    for (int n = 0; n < ANALOG_CONTROLS; n++) {
++        if (p->held_key[n])
++            mp_input_put_key(src->input_ctx, p->held_key[n] | MP_KEY_STATE_UP);
++        p->held_key[n] = 0;
+     }
+-
+-    return INVALID_KEY;
++    for (int i = 0; i < SDL_CONTROLLER_AXIS_MAX; i++)
++        p->axis_value[i] = 0;
  }
  
  
-@@ -193,6 +196,7 @@
+@@ -193,6 +186,7 @@
      if (controller && jid == id) {
          const char *name = SDL_GameControllerName(controller);
          MP_INFO(src, "removed controller: %s\n", name);
@@ -178,7 +268,7 @@ Deck Video Player, D97. Applied to mpv v0.41.0 by the Flatpak manifest.
          SDL_GameControllerClose(controller);
          p->controller = NULL;
      }
-@@ -261,11 +265,7 @@
+@@ -261,11 +255,7 @@
                  continue;
              }
              case SDL_CONTROLLERAXISMOTION: {

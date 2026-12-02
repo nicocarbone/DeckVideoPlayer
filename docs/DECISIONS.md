@@ -3200,8 +3200,8 @@ release bookkeeping is done at the tag, as always.
   get the same hysteresis; D90's debounce stays (harmless, and still
   needed with any other mpv). The left stick keeps auto-repeat while
   held, at the D-pad's pace. A diagonal past 67 % on both axes still
-  presses both directions, one after the other (the input core holds
-  one key at a time); that is input, not noise. Upstream mpv's
+  pressed both directions, one after the other; D98 made each stick a
+  four-way control holding one direction. Upstream mpv's
   `sdl_gamepad.c` is unchanged in master: the patch must be carried to
   mpv 0.42 (or dropped if mpv fixes it). The source archive lists the
   patch (`scripts/make-source-archive.py`), and THIRD_PARTY_NOTICES.md says
@@ -3209,6 +3209,65 @@ release bookkeeping is done at the tag, as always.
 - **Tested:** with the patched Flatpak, the same traces moved 3 lines each
   (D-pad, straight, sideways, at the threshold, quick up/down). The stick
   held for 0.5 s moved 5 lines, like the D-pad held as long. A slow noisy
-  R2 pull gave mpv one key down and one up (`--msg-level=input=trace`)
-  and still jumped to the end of the list. Not yet on a Deck: the traces
+  R2 pull gave mpv one key down and still jumped to the end of the list
+  (its key up came only at the end: the trace's released trigger read as
+  half pulled, found in D98). Not yet on a Deck: the traces
   are made up, so the owner's test build is the real check.
+
+## D98. Sixteenth audit (ISSUES.md Part XVI): sticks as four-way controls
+
+Gemini's audit of D97 (the stick patch and the virtual controller), on the
+test build the owner has. Every finding was checked: all are fixed, one
+part (the right stick) is noted as expected.
+
+- **Diagonals (XVI 1.1):** D97 judged each axis on its own. A flick
+  44° off straight down passes 67 % on both axes (cos 45° ≈ 0.71). It
+  pressed *down*, then *right*, which is a page jump in the library and a
+  10 s seek while playing. Straightening a diagonal hold sent *right*'s
+  key up, which ends the held key in mpv, so the repeat stopped while
+  the stick was still held down. Both seen with the D97 build: three
+  diagonal flicks ended on the first line instead of the 4th, a hold
+  straightened after 0.2 s on the 10th instead of the 6th. Now each stick
+  is a four-way control holding at most one key, as in Steam's own menus.
+  The larger axis's direction is pressed past 67 % and kept until that
+  axis is back under 50 %. It switches only when the other axis is past
+  67 % and 20 % further out, about 54° off the held direction, turning
+  along the rim (back at 36°). Triggers press past 67 % and let go under
+  50 %, as in D97.
+- **Unit tests:** the choice of key is pure, so it moved into a header the
+  patch adds, `input/sdl_gamepad_analog.h` (`analog_key`). `tests/run.sh`
+  takes it straight out of the patch and builds
+  `tests/test_gamepad_axes.c` around it (25 checks: wobble, thresholds,
+  diagonals, straightening, the rim, slams across the centre, triggers).
+  It needs a C compiler and skips without one. A check with the margin
+  removed fails 3 of them.
+- **No controller (XVI 1.2):** `handle_axis` ignores events once the
+  controller is gone (an event already queued could otherwise press a key
+  with nothing left to release it). The right stick past 67 % still sends
+  its keys and ends a held key, like any other button: expected, and
+  needed by anyone who binds it.
+- **Virtual controller (XVI 2.1, 2.2):** every failure is reported. A
+  trace that can't be read or a controller that can't be opened writes
+  `error: …` to the `.done` file. The `gamepad:` step then fails, and so
+  does a replay that doesn't end in time. Such a step tells mpv to quit,
+  and `tools/headless-run.sh` exits 1 (it used to ignore
+  `tools/mpv-ipc.py`'s status, so a failed step waited out TIMEOUT). The
+  joystick and file are closed, `nanosleep` is clamped and resumed after
+  a signal, a missing `SDL_InitSubSystem` is reported, and marks end with
+  a newline (overlong trace lines are cut).
+- **Tooling (XVI 2.3):** `.dev/virtual-gamepad.so` is rebuilt when the
+  manifest's runtime version changes (`.runtime` stamp). The source
+  archive lists a `patch` source's `paths` as well as its `path`. New
+  traces: `diagonal`, `straighten` and `trigger`.
+- **Found meanwhile:** SDL reads a virtual controller's raw trigger axis
+  (−32768…32767) as 0…32767, so the trace's "released" trigger (raw 0)
+  was half pulled. D97's R2 check had its key up only when the
+  controller was removed. `gamepad-trace.py` now writes raw trigger
+  values. Two slow, noisy pulls during the Sintel trailer give mpv two
+  downs and two ups (`--msg-level=input=trace`), chapter 0 to 2.
+- **Tested:** unit tests (1225 Lua checks, 30 Python tests, 25 C checks).
+  With the rebuilt Flatpak, every trace with COUNT 3 left the 4th line
+  selected: D-pad, straight, wobble, edge, up/down and diagonal. `hold 5`
+  and `straighten 3` (0.5 s each) both left the 6th. A replay with its
+  trace deleted fails the run after 4 s, and one too slow for its
+  `gamepad:2` after 7 s.

@@ -168,7 +168,8 @@ rm -f "$status_file"
 DVP_STATUS=$status_file DVP_XWL2=${XWAYLAND2:-0} timeout "$TIMEOUT" gamescope $gs_args -- sh -c "$second" sh $cmd > "$LOG" 2>&1 &
 gs_pid=$!
 
-python3 "$root/tools/mpv-ipc.py" "$SOCK" sleep:2.5 "$@" 'raw:["quit"]' || true
+ipc_status=0
+python3 "$root/tools/mpv-ipc.py" "$SOCK" sleep:2.5 "$@" 'raw:["quit"]' || ipc_status=$?
 wait "$gs_pid" || true
 if [ -n "$mock_pid" ]; then
     kill "$mock_pid" 2>/dev/null || true
@@ -184,3 +185,7 @@ case "$status" in
     "") echo "FAILED: mpv had not quit after TIMEOUT=$TIMEOUT s" >&2; exit 1 ;;
     *) echo "FAILED: mpv exit status $status (above 128: killed by signal, 139 = segfault)" >&2; exit 1 ;;
 esac
+if [ "$ipc_status" != 0 ]; then
+    echo "FAILED: a step failed (tools/mpv-ipc.py exit status $ipc_status, see above)" >&2
+    exit 1
+fi
