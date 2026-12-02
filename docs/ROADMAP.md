@@ -273,8 +273,10 @@ playlists and channels** (D99). Each one's row shows the date of its
 newest video and "● 3 new" for videos that came since it was last
 opened, from YouTube's feed of the playlist or channel (one small request,
 no yt-dlp), asked when the list holding it is shown, four at a time, at
-most every 30 minutes; `[online] check_new_videos` turns it off. Checked
-in headless gamescope with real YouTube; still to try in the Flatpak and
+most every 30 minutes; a channel linked by name gets its id from yt-dlp
+once (after the first test build, where it had to be opened first);
+`[online] check_new_videos` turns it off. Checked in headless gamescope
+with real YouTube and the first test build in the Flatpak; still to try
 on a Deck.
 
 v0.11.0 (planned): the first version published in the app's own Flatpak

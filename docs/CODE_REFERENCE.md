@@ -729,7 +729,8 @@ D95),
 50; nil if not a feed), `feed_query(url, channel_id)`
 (`playlist_id=…` for `FEED_BASE`: the playlist, or a channel tab's
 `UULF` / `UUSH` / `UULV`; nil for a playlists tab, WL, LL, mixes, and a
-channel by name without its id), `feed_news(rec, now)` → count, more
+channel by name without its id), `needs_channel_id(url)` (a channel tab
+linked by name), `feed_news(rec, now)` → count, more
 (a full feed of `FEED_SIZE`, all new), newest date.
 
 Instance: `new(data_dir, {resume, cfg, config_dir, device})` loads
@@ -779,10 +780,13 @@ and the last feed's unless newer than the listing; its newest date),
 `feed_dates(url)` (known videos take the feed's exact dates, before a
 listing's entries are made), `feed_arrived(url, feed)` (kept; drops a
 kept listing lacking one of its videos), `feed_request(query, cb)`,
-`check_feeds(entries)` (the playlists and channels among a shown list's
-entries: four at a time, each once per `LISTING_KEEP` through
-`feeds_asked`, which `forget_listings` clears; not without `[online]
-check_new_videos`),
+`wants_channel_id(key)` (checks on, a channel by name, id unknown:
+`fetch_titles` leaves its title to the lookup), `check_feeds(entries)`
+(the playlists and channels among a shown list's entries: four at a
+time, each once per `LISTING_KEEP` through `feeds_asked`; channels by
+name first looked up by yt-dlp, `--print playlist:` id and title, 15 per
+run, two runs at a time, once per session through `ids_asked`; both
+cleared by `forget_listings`; not without `[online] check_new_videos`),
 `learned(key, title, channel, entries)` (keeps a known length and date),
 `learned_meta(key, info)` (length, date and channel from a yt-dlp answer,
 D95; its date is `exact`), `listed(link)` (a playlist listing's video,

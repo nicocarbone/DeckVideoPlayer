@@ -412,8 +412,9 @@ What each kind of link does:
   when the list holding the row is shown (one small request per playlist
   or channel, at most every 30 minutes; *Reload library* asks again),
   and a playlist or channel with new videos is fetched again when you
-  open it. A channel linked by name (`…/@name`) shows this after you have
-  opened it once. A long playlist that adds videos at its end only shows
+  open it. For a channel linked by name (`…/@name`) the app first finds
+  its id, once (a few seconds for many channels). A long playlist that
+  adds videos at its end only shows
   the date from your last visit. `check_new_videos = no` in `config.ini`
   turns the requests off.
 - **Another site's playlist** becomes a folder once yt-dlp recognizes it.

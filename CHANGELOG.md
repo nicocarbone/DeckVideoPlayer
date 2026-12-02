@@ -16,9 +16,9 @@ Design details behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md).
   YouTube with one small request per playlist or channel when the list is
   shown, at most every 30 minutes (*Reload library* asks again), and a
   playlist with new videos is fetched again when you open it, so they
-  show at once. A channel linked by name shows this after it has been
-  opened once. `check_new_videos = no` (`[online]` in `config.ini`) turns
-  the requests off.
+  show at once. Channels linked by name (`…/@name`) are looked up once
+  the first time. `check_new_videos = no` (`[online]` in `config.ini`)
+  turns the requests off.
 
 ## v0.10.1 (2026-12-02)
 

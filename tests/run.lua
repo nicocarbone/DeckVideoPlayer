@@ -2469,6 +2469,14 @@ end
         check("news: a premiere to come counts, its date doesn't", c == 1 and newest == now - 60)
         c, more, newest = ON.feed_news({feed = "junk", seen = "junk", newest = "x"}, now)
         check("news: junk record", c == 0 and not more and newest == nil)
+        -- a channel linked by name waits for its id
+        check("needs id: a channel by name", ON.needs_channel_id("https://www.youtube.com/@Some")
+            and ON.needs_channel_id("https://www.youtube.com/c/Some/shorts")
+            and ON.needs_channel_id("https://www.youtube.com/user/Some"))
+        check("needs id: not", not ON.needs_channel_id("https://www.youtube.com/channel/UCabc")
+            and not ON.needs_channel_id("https://www.youtube.com/@Some/playlists")
+            and not ON.needs_channel_id("https://www.youtube.com/playlist?list=PLx")
+            and not ON.needs_channel_id("https://example.org/@Some"))
         -- a list of playlists and channels: their feeds, four at a time
         local of = ON.new(nil, {resume = Resume.new(nil), cfg = cfgo})
         of.clock = function() return now end
@@ -2477,7 +2485,7 @@ end
         function of.feed_request(_, query, cb) feeds[#feeds + 1] = {query = query, cb = cb} end
         of.on_titles = function() redraws = redraws + 1 end
         local CH = "https://www.youtube.com/channel/UCchan"
-        local NAMED = "https://www.youtube.com/@Named"
+        local NAMED = "https://www.youtube.com/@Named/videos"
         local TAB = "https://www.youtube.com/channel/UCchan/playlists"
         local links = {CH, NAMED, TAB}
         for i = 1, 6 do links[#links + 1] = "https://www.youtube.com/playlist?list=PL" .. i end
@@ -2488,28 +2496,88 @@ end
         of:check_feeds(fe)
         check("feeds: four at a time", #feeds == 4 and feeds[1].query == "playlist_id=UULFchan"
             and feeds[2].query == "playlist_id=PL1")
+        check("feeds: a channel by name, its id looked up", #runs == 1 and first_link(runs[1].args) == NAMED
+            and runs[1].args[#runs[1].args] == NAMED)
         feeds[1].cb(200, feed_xml({{A, "2026-12-02T21:16:05+00:00"}, {B, "2026-12-01T22:16:05+00:00"}}))
         check("feeds: a channel never opened shows its newest date", fe[1].date == now - 3600 and fe[1].news == nil
             and #feeds == 5 and Browser.list_meta(fe[1].news, fe[1].more_news, fe[1].date, now) == "1 hour ago")
         feeds[2].cb(404, "<html>Not found</html>")
         check("feeds: none for a private playlist, the row as it was", fe[4].date == nil and #feeds == 6
             and of.data.feeds[links[4]] == nil)
+        runs[1].cb({status = 0, stdout = "C\t" .. NAMED .. "\tUCnamed\tNamed - Videos\tNamed\n"})
+        check("lookup: the id kept, the title learnt, its feed waits its turn",
+            of.data.feeds[NAMED].channel == "UCnamed" and fe[2].label == "Named - Videos" and #feeds == 6)
+        feeds[3].cb(nil, "Network error")
+        feeds[4].cb(nil, "Network error")
+        check("lookup: then its feed", #feeds == 8 and feeds[7].query == "playlist_id=PL6"
+            and feeds[8].query == "playlist_id=UULFnamed")
         of:stop_titles()
-        for i = 3, 6 do feeds[i].cb(nil, "Network error") end
-        check("feeds: none asked once the list is left, rows redrawn", #feeds == 6 and redraws >= 1)
+        for i = 5, 8 do feeds[i].cb(nil, "Network error") end
+        check("feeds: none asked once the list is left, rows redrawn", #feeds == 8 and redraws >= 1)
         of:check_feeds(fe)
-        check("feeds: the rest when it is shown again", #feeds == 7 and feeds[7].query == "playlist_id=PL6")
-        feeds[7].cb(200, feed_xml({}))
+        check("feeds: each at most once per 30 minutes, the id once", #feeds == 8 and #runs == 1)
         of:forget_listings()
         of:check_feeds(fe)
-        eq("feeds: Reload library asks again", #feeds, 11)
-        for i = 8, 11 do feeds[i].cb(nil, "Network error") end
+        check("feeds: Reload library asks again", #feeds == 12 and #runs == 1)
+        of:stop_titles()
+        for i = 9, 12 do feeds[i].cb(nil, "Network error") end
         local cfg_off = config.from_text("[online]\ncheck_new_videos = no\n")
         local off = ON.new(nil, {resume = Resume.new(nil), cfg = cfg_off})
-        local asked_off = 0
+        local asked_off, runs_off = 0, {}
         function off.feed_request() asked_off = asked_off + 1 end
+        function off.ytdlp(_, args) runs_off[#runs_off + 1] = args end
         off:check_feeds(fe)
-        eq("feeds: check_new_videos = no", asked_off, 0)
+        check("feeds: check_new_videos = no", asked_off == 0 and #runs_off == 0)
+        -- lookups: batches of 15, two at a time, once per session, stopped on leaving
+        local ol = ON.new(nil, {resume = Resume.new(nil), cfg = cfgo})
+        local lruns = {}
+        function ol.ytdlp(_, args, _, cb) lruns[#lruns + 1] = {args = args, cb = cb} end
+        function ol.feed_request() end
+        local GONE = "https://www.youtube.com/@Gone/videos"
+        local ge = {ol:entry_for({url = GONE, key = GONE, folder = true, title = "Gone"}, "/v/L.m3u", "L", 1)}
+        ol:check_feeds(ge)
+        ol:check_feeds(ge)
+        eq("lookup: asked once", #lruns, 1)
+        lruns[1].cb({status = 1, stdout = "", stderr = "ERROR: This channel does not exist."})
+        ol:check_feeds(ge)
+        check("lookup: a failed one not asked again", #lruns == 1 and ol.data.feeds[GONE] == nil)
+        ol:forget_listings()
+        ol:check_feeds(ge)
+        eq("lookup: Reload library asks again", #lruns, 2)
+        local le = {}
+        for i = 1, 40 do
+            local u = "https://www.youtube.com/@C" .. i .. "/videos"
+            le[i] = ol:entry_for({url = u, key = u, folder = true, title = "C" .. i}, "/v/L.m3u", "L", i)
+        end
+        lruns = {}
+        ol:check_feeds(le)
+        check("lookup: batches of 15, two at a time", #lruns == 2 and #lruns[1].args == 23
+            and first_link(lruns[2].args) == "https://www.youtube.com/@C16/videos")
+        lruns[1].cb({status = 0, stdout = "C\thttps://www.youtube.com/@C1/videos\tUCone\tC1 - Videos\tC1\n"
+            .. "C\thttps://www.youtube.com/@C2/videos\tnot an id\tC2\tC2\n"})
+        check("lookup: the next batch, ids kept, a titled list keeps its title", #lruns == 3
+            and ol.data.feeds["https://www.youtube.com/@C1/videos"].channel == "UCone" and le[1].label == "C1"
+            and ol.data.feeds["https://www.youtube.com/@C2/videos"] == nil)
+        ol:stop_titles()
+        lruns[2].cb({status = 0, stdout = ""})
+        lruns[3].cb({status = 0, stdout = ""})
+        eq("lookup: none started once the list is left", #lruns, 3)
+        -- titles: a channel whose id is looked up gets its title there
+        local ot2 = ON.new(nil, {resume = Resume.new(nil), cfg = cfgo})
+        local truns = {}
+        function ot2.ytdlp(_, args, _, cb) truns[#truns + 1] = args end
+        local UNT = "https://www.youtube.com/@Untitled/videos"
+        local PLU = "https://www.youtube.com/playlist?list=PLuntitled"
+        local ue = {ot2:entry_for({url = UNT, key = UNT, folder = true}, "/v/L.m3u", "L", 1),
+                    ot2:entry_for({url = PLU, key = PLU, folder = true}, "/v/L.m3u", "L", 2)}
+        ot2:fetch_titles(ue)
+        check("titles: a channel by name left to its id lookup", #truns == 1 and first_link(truns[1]) == PLU
+            and truns[1][#truns[1]] == PLU)
+        local ot3 = ON.new(nil, {resume = Resume.new(nil), cfg = cfg_off})
+        local truns3 = {}
+        function ot3.ytdlp(_, args) truns3[#truns3 + 1] = args end
+        ot3:fetch_titles(ue)
+        check("titles: without new videos checked, asked as before", #truns3 == 1 and first_link(truns3[1]) == UNT)
         -- opening a channel: its videos are seen, its kept listing goes when YouTube has a new one
         local function listing_json(ids, extra)
             local parts = {}
@@ -2561,13 +2629,15 @@ end
         now = now + 60
         of:list({key = CH, kind = "playlist"}, function() end, true)
         eq("quiet: not opened", rec.opened, opened_at)
-        -- a channel known by name: its listing gives its id, then its feed
-        of:list({key = NAMED, kind = "playlist"}, function(e) got = e end)
-        runs[#runs].cb({status = 0, stdout = listing_json({A}, '"channel_id":"UCnamed",')})
-        eq("named channel: its id kept", of.data.feeds[NAMED].channel, "UCnamed")
-        local n0 = #feeds
-        of:check_feeds({fe[2]})
-        check("named channel: its feed", #feeds == n0 + 1 and feeds[#feeds].query == "playlist_id=UULFnamed")
+        -- a channel known by name, opened first: its listing gives its id, then its feed
+        local LISTED = "https://www.youtube.com/@Listed/videos"
+        of:list({key = LISTED, kind = "playlist"}, function(e) got = e end)
+        runs[#runs].cb({status = 0, stdout = listing_json({A}, '"channel_id":"UClisted",')})
+        eq("named channel: its id from its listing", of.data.feeds[LISTED].channel, "UClisted")
+        local n0, r0 = #feeds, #runs
+        of:check_feeds({of:entry_for({url = LISTED, key = LISTED, folder = true}, "/v/L.m3u", "L", 1)})
+        check("named channel: its feed, no lookup", #feeds == n0 + 1 and feeds[#feeds].query == "playlist_id=UULFlisted"
+            and #runs == r0)
         feeds[#feeds].cb(nil, "Network error")
         of:list({key = TAB, kind = "playlist"}, function(e) got = e end)
         runs[#runs].cb({status = 0, stdout = listing_json({A}, '"channel_id":"UCchan",')})

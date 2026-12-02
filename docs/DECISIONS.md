@@ -3293,10 +3293,11 @@ part (the right stick) is noted as expected.
   (`UULF` + the channel id without `UC`), shorts (`UUSH`) and streams
   (`UULV`); for the channel used in the tests the long videos' feed
   listed the same videos in the same order as yt-dlp's videos tab. A
-  feed needs the channel's id (`UC…`): in `/channel/…` links, else
-  learnt from the channel's first listing (`channel_id` of yt-dlp's
-  answer) and kept. No feed for a channel's playlists tab, Watch later,
-  Liked videos or a mix.
+  feed needs the channel's id (`UC…`): in `/channel/…` links; for a
+  channel linked by name (`/@name`, `/c/…`, `/user/…`) yt-dlp looks it up
+  once (below), or its first listing gives it (`channel_id`); it is kept
+  for good, since it never changes. No feed for a channel's playlists
+  tab, Watch later, Liked videos or a mix.
 - **What counts as new:** videos of the last feed that weren't in the
   list when it was last opened, by id, not by date, so an old video added
   to a playlist counts. Opening a list (its listing shown, not a quiet one
@@ -3315,7 +3316,17 @@ part (the right stick) is noted as expected.
 - **Cost:** asked only when a list holding playlists or channels is shown
   (a user action), four at a time, each at most once per 30 minutes (the
   wall clock, like D91; *Reload library* asks again), stopped on leaving
-  the list (`stop_titles`). The rows change as answers come, redrawn at
+  the list (`stop_titles`). Channels linked by name, whose id isn't known
+  yet, are looked up first: one yt-dlp run per 15 channels (flat, one
+  entry: the channel's page only, about 400 KB each), two runs at a time,
+  `--print playlist:` with the id and, for an untitled link, the title,
+  so the title search (D84) leaves those links to it. Three channels took
+  1.5 s (0.7 s of CPU) on a desktop. A lookup is asked once per session
+  (*Reload library* asks again after a failure), and its feed follows at
+  once. The first version (in the first test build) needed each such
+  channel opened once first; the owner keeps many channels in a list,
+  none opened, so their rows stayed empty. The rows change as answers
+  come, redrawn at
   most twice a second, nothing while idle. A feed that doesn't come
   (offline, an error, a private or deleted playlist: YouTube answers 404)
   leaves the row as it was. When a feed has a video the
@@ -3328,8 +3339,7 @@ part (the right stick) is noted as expected.
   a channel's id), the 500 lists used most recently.
 - **Limits:** YouTube doesn't promise these feeds (they have been there
   for many years); if they stop, rows keep their last state and the
-  listing still works. A channel known by name shows nothing until it has
-  been opened once. Feeds of other sites aren't asked for; their
+  listing still works. Feeds of other sites aren't asked for; their
   playlists show the date of their newest video from the last opening.
 - **Marking and downloading a list from its row** list it quietly, as
   before (they don't open it).
@@ -3337,11 +3347,17 @@ part (the right stick) is noted as expected.
   a link has, the row's count and date, four requests at a time, none
   after leaving, again after 30 minutes or *Reload library*, the setting
   off, opening and its seen videos, the kept listing dropped, a channel's
-  id learnt, saving and pruning; 1286 Lua checks with the system mpv's
-  Lua 5.2, all passing under the Flatpak's LuaJIT too). In headless gamescope with real YouTube: a list
-  with a channel by name, one by id, two playlists, a channel's shorts,
-  a channel's playlists tab and Watch later showed the dates where a feed
-  exists; the named channel got its feed after being opened; with seen
-  videos removed from `online.json`, rows showed "2 new", "15+ new" and
-  "1 new" with the dot, and opening one cleared it. Screenshots at
-  1280×800 and 3840×2160.
+  id from its listing or looked up (batches of 15, two at a time, once
+  per session, none after leaving, the title of an untitled one, the
+  title search leaving it alone), saving and pruning; 1299 Lua checks
+  with the system mpv's Lua 5.2, all passing under the Flatpak's LuaJIT
+  too; removing the once-per-session mark or the title search's skip
+  fails 3 and 1 checks). In headless gamescope with real
+  YouTube: a list with channels by name (one untitled), one by id, two
+  playlists, a channel's shorts, a channel's playlists tab and Watch
+  later showed the dates where a feed exists, with no list ever opened
+  (one yt-dlp run for both ids; none in the next session, six feed
+  requests); with seen videos removed from `online.json`, rows showed
+  "2 new", "15+ new" and "1 new" with the dot, and opening one cleared
+  it, also in the Flatpak (first test build). Screenshots at 1280×800 and
+  3840×2160.

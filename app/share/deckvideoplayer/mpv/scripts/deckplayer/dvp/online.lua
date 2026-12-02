@@ -45,9 +45,11 @@
 -- it didn't have the last time it was opened. YouTube's public feed of the
 -- list (15 videos, no yt-dlp, no cookies) is asked for when the list
 -- holding the row is shown, a few at a time and once per LISTING_KEEP
--- seconds each; the ids seen when a list was opened, its last feed and a
--- channel's id stay in online.json ("feeds"). [online] check_new_videos
--- turns the asking off; the rows then show what was known.
+-- seconds each. A channel linked by name needs its id for its feed: yt-dlp
+-- looks it up once, in batches (its title too). The ids seen when a list
+-- was opened, its last feed and a channel's id stay in online.json
+-- ("feeds"). [online] check_new_videos turns the asking off; the rows then
+-- show what was known.
 
 local utils = require "mp.utils"
 local msg = require "mp.msg"
@@ -673,6 +675,12 @@ function M.feed_query(url, channel_id)
     return "playlist_id=" .. prefix .. id:sub(3)
 end
 
+-- Pure: whether the feed of `url` waits for its channel's id (a channel
+-- tab linked by name: /@name, /c/…, /user/…).
+function M.needs_channel_id(url)
+    return M.feed_query(url) == nil and M.feed_query(url, "UCx") ~= nil
+end
+
 -- Pure: what a list's row says about new videos (D99), from its record
 -- (online.json "feeds"): how many videos of its last feed weren't in the
 -- list when it was last opened (none if it never was), whether there may
@@ -743,6 +751,7 @@ function M.new(data_dir, opts)
     self.items = {}         -- path played for a link -> item
     self.listings = {}      -- playlist address -> its last listing (D91)
     self.feeds_asked = {}   -- playlist address -> when its feed was asked for
+    self.ids_asked = {}     -- channels whose id was looked up (this session)
     self.feeds_run = 0      -- the feed checks going on (stop_titles ends them)
     self.clock = os.time    -- (tests set their own)
     self.no_title = {}      -- links whose title was asked for (this session)
@@ -1106,6 +1115,7 @@ end
 function M:forget_listings()
     self.listings = {}
     self.feeds_asked = {}
+    self.ids_asked = {}
 end
 
 ---------------------------------------------------------------------------
@@ -1210,30 +1220,56 @@ function M:feed_request(query, cb)
     http.request({url = M.FEED_BASE .. query, tag = "online", timeout = 15, max_size = FEED_BYTES}, cb)
 end
 
+-- Whether the feed of list `key` waits for its channel's id, still
+-- unknown, with new videos checked for.
+function M:wants_channel_id(key)
+    local online = self.cfg and self.cfg.online
+    if not (online and online.check_new_videos) or not M.needs_channel_id(key) then return false end
+    local rec = self.data.feeds[key]
+    return not (type(rec) == "table" and rec.channel)
+end
+
 -- New videos of the playlists and channels among `entries` (the list
 -- holding them is shown): their feeds, FEED_JOBS at a time, each at most
--- once per LISTING_KEEP seconds ("Reload library" asks again), only while
--- the list is shown (stop_titles), and not at all without
--- [online] check_new_videos. Rows change as answers come; a feed that
--- doesn't come (offline, a private playlist) leaves its row as it was.
+-- once per LISTING_KEEP seconds ("Reload library" asks again). Channels
+-- linked by name first get their id: yt-dlp, in batches of BATCH (two at
+-- a time), once per session, kept for good; an untitled one gets its title
+-- with it. Only while the list is shown (stop_titles), and not at all
+-- without [online] check_new_videos. Rows change as answers come; a feed
+-- that doesn't come (offline, a private playlist) leaves its row as it
+-- was.
 function M:check_feeds(entries)
     self.feeds_run = self.feeds_run + 1
     local run = self.feeds_run
     local online = self.cfg and self.cfg.online
     if not (online and online.check_new_videos) then return end
-    local now, todo = self.clock(), {}
+    local todo, lookup = {}, {}
+    local function queue(key)
+        local rec = self.data.feeds[key]
+        local query = M.feed_query(key, type(rec) == "table" and rec.channel or nil)
+        local asked = self.feeds_asked[key]
+        if not query or (asked and M.listing_fresh({t = asked}, self.clock())) then return false end
+        todo[#todo + 1] = {key = key, query = query}
+        return true
+    end
     for _, e in ipairs(entries) do
         local item = e.server
-        if e.is_dir and item and item.backend == M.ID and item.kind == "playlist" then
-            local rec = self.data.feeds[item.key]
-            local query = M.feed_query(item.key, type(rec) == "table" and rec.channel or nil)
-            local asked = self.feeds_asked[item.key]
-            if query and not (asked and M.listing_fresh({t = asked}, now)) then
-                todo[#todo + 1] = {key = item.key, query = query}
-            end
+        if e.is_dir and item and item.backend == M.ID and item.kind == "playlist" and not queue(item.key)
+                and self:wants_channel_id(item.key) and not self.ids_asked[item.key] then
+            lookup[#lookup + 1] = item
         end
     end
-    local pending, redraw = 0, nil
+    local feeds_busy, runs_busy, redraw = 0, 0, nil
+    local next_feed, next_batch = 0, 1
+    local function settle()
+        if feeds_busy > 0 or runs_busy > 0 then return end
+        if redraw then
+            redraw:kill()
+            redraw = nil
+        end
+        self:save()
+        if self.on_titles then self.on_titles() end
+    end
     local function show(key)
         for _, e in ipairs(entries) do
             if e.is_dir and e.path == key then self:feed_fields(e) end
@@ -1244,37 +1280,64 @@ function M:check_feeds(entries)
             self.on_titles()
         end)
     end
-    local function done()
-        pending = pending - 1
-        if pending > 0 then return end
-        if redraw then
-            redraw:kill()
-            redraw = nil
-        end
-        self:save()
-        if self.on_titles then self.on_titles() end
-    end
-    local next_job = 0
     local function ask()
-        next_job = next_job + 1
-        local job = todo[next_job]
-        if not job or run ~= self.feeds_run then return done() end
-        self.feeds_asked[job.key] = self.clock()
-        self:feed_request(job.query, function(code, body)
-            local feed = code == 200 and M.parse_feed(body) or nil
-            if feed then
-                self:feed_arrived(job.key, feed)
-                show(job.key)
-            else
-                msg.verbose("online: no feed for " .. job.key .. " (" .. tostring(code or body) .. ")")
+        while run == self.feeds_run and feeds_busy < FEED_JOBS and next_feed < #todo do
+            next_feed = next_feed + 1
+            local job = todo[next_feed]
+            feeds_busy = feeds_busy + 1
+            self.feeds_asked[job.key] = self.clock()
+            self:feed_request(job.query, function(code, body)
+                feeds_busy = feeds_busy - 1
+                local feed = code == 200 and M.parse_feed(body) or nil
+                if feed then
+                    self:feed_arrived(job.key, feed)
+                    show(job.key)
+                else
+                    msg.verbose("online: no feed for " .. job.key .. " (" .. tostring(code or body) .. ")")
+                end
+                ask()
+                settle()
+            end)
+        end
+    end
+    local function look_up()
+        if run ~= self.feeds_run or next_batch > #lookup then return end
+        local first = next_batch
+        next_batch = next_batch + BATCH
+        -- (Flat, one entry: the channel's page only, no video's.)
+        local args = {"--skip-download", "--ignore-errors", "--flat-playlist", "--playlist-end", "1",
+                      "--print", "playlist:C\t%(original_url)s\t%(channel_id)s\t%(title)s\t%(channel,uploader)s",
+                      "--"}
+        local asked = {}
+        for i = first, math.min(first + BATCH - 1, #lookup) do
+            local item = lookup[i]
+            args[#args + 1] = item.key
+            asked[item.key] = item
+            self.ids_asked[item.key] = true
+        end
+        runs_busy = runs_busy + 1
+        self:ytdlp(args, "titles", function(res)
+            runs_busy = runs_busy - 1
+            for line in tostring(res.stdout or ""):gmatch("[^\n]+") do
+                local url, id, title, channel = line:match("^C\t([^\t]*)\t([^\t]*)\t([^\t]*)\t?(.*)$")
+                local item = url and (asked[url] or asked[M.canonical(url)])
+                if item and id:match("^UC[%w_%-]+$") then
+                    asked[item.key] = nil
+                    self:feed_record(item.key).channel = id
+                    if item.untitled and title ~= "NA" and title ~= "" then
+                        self:learned(item.key, title, channel ~= "NA" and channel or nil, entries)
+                        show(item.key)
+                    end
+                    queue(item.key)
+                end
             end
             ask()
+            look_up()
+            settle()
         end)
     end
-    for _ = 1, math.min(FEED_JOBS, #todo) do
-        pending = pending + 1
-        ask()
-    end
+    ask()
+    for _ = 1, math.min(YTDLP_JOBS, math.ceil(#lookup / BATCH)) do look_up() end
 end
 
 -- A title arrived for `key`: kept, and shown on the entries that have it.
@@ -1354,7 +1417,8 @@ function M:fetch_titles(entries)
             -- (Another site's link: is it a playlist? Asked once.)
             or (item and not e.is_dir and not M.is_youtube(item.url) and not M.is_direct(item.url)
                 and self.data.folders[item.key] == nil)
-        if ask and not self.no_title[item.key] then
+        -- (A channel whose id check_feeds looks up gets its title there.)
+        if ask and not self.no_title[item.key] and not self:wants_channel_id(item.key) then
             if M.youtube_id(item.url) then
                 youtube[#youtube + 1] = item
             elseif not M.is_direct(item.url) then
