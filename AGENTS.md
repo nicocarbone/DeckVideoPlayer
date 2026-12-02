@@ -73,7 +73,7 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   tests: `dev-run.sh` and `headless-run.sh` use `.dev/`;
   `steam_shortcut.py` should be tested against a fake `HOME`.
 
-## Current state (2026-11-24, v0.9.5)
+## Current state (2026-12-02, v0.10.0)
 
 - v0.1.0: local folders + removable media, resume, watched markers,
   refresh-rate matching, HDR passthrough, track menus, Flatpak + SteamOS
@@ -256,20 +256,23 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   from 2026-11-23) broke v0.9.4's yt-dlp 2026.10.26 ("No playable
   format": its challenge solving failed, yt-dlp issue 18123): a bundled
   yt-dlp can stop working at any time, so release its updates soon.
-- On `main` for v0.10.0, not released (2026-12-02): *Color range* in the
-  Video menu (D93, `dvp/looks.lua` builds its filter), marking a whole
-  folder, show, season or list watched (D94), and channel, length and
-  date in lists (D95). Tested in headless gamescope, not yet on a Deck;
-  Plex and Jellyfin folder marks only read-only so far. `.dev/bin/yt-dlp`
-  is now 2026.11.23 (checksum as in the manifest), so dev runs play YouTube.
-  Fifteenth audit (ISSUES.md Part XV) fixed in D96: folder marks can't
-  pop up late or run on, find's complaints about what it skips inside
-  aren't errors, *Recently played* follows a show mark, playlist
-  listings no longer erase cached channels and exact dates.
+- v0.10.0 (2026-12-02): *Color range* in the Video menu (D93,
+  `dvp/looks.lua` builds its filter), marking a whole folder, show,
+  season or list watched (D94), and channel, length and date in lists
+  (D95). Tested in headless gamescope and the Flatpak; two test builds
+  made before release. Plex and Jellyfin folder marks tried read-only
+  only: the server side (every episode marked) is still to check on a
+  show that may change. `.dev/bin/yt-dlp` is 2026.11.23 (checksum as in
+  the manifest), so dev runs play YouTube. Fifteenth audit (ISSUES.md
+  Part XV) fixed in D96: folder marks can't pop up late or run on,
+  find's complaints about what it skips inside aren't errors, *Recently
+  played* follows a show mark, playlist listings no longer erase cached
+  channels and exact dates. The Flatpak repository planned for v0.10.0
+  (D81) moved to v0.11.0.
 - Planned: see `docs/ROADMAP.md`. Next, in order: rename library sources
   (the UI's first text field), in-app SMB (libsmb2 helper), NFS,
   copies from network shares, next episode from *Continue watching*.
-  mpv 0.42 once 0.42.1 exists. v0.10.0: the app's own signed
+  mpv 0.42 once 0.42.1 exists. v0.11.0: the app's own signed
   Flatpak repository on GitHub Pages, updated by CI on each tag (D81).
   Flathub and FlatPark not planned.
 - Network code must stay asynchronous (`dvp/http.lua`) and only run on

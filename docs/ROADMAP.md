@@ -179,7 +179,7 @@ with curl or yt-dlp (joined by the bundled `ffmpeg`), 1080p on a Deck and
 2160p elsewhere, HDR and surround kept; an optional cookies file for
 connections where YouTube wants a sign-in (the owner's is one). yt-dlp is
 kept current by a weekly pull request (`scripts/update-yt-dlp.py`); until
-v0.10.0's repository, a fix reaches users as a release they install.
+the app's repository (v0.11.0), a fix reaches users as a release they install.
 Tested in headless gamescope and the Flatpak with `tools/mock-online.py`
 and, for titles, playlists and channels, real YouTube; the owner tried the
 test builds before release. Not measured on a Deck: QuickJS-NG's start-up
@@ -237,9 +237,31 @@ from 2026-11-23) broke it the same day: its challenge solving failed, so
 v0.9.4 showed "No playable format" (yt-dlp issue 18123). The owner
 confirmed on a Deck that v0.9.5 plays those videos again.
 
-v0.10.0 (planned): the first version published in the app's own Flatpak
+v0.10.0 (released 2026-12-02), asked for by the owner the same day:
+
+- **Color range** in the Video menu (D93): Auto / Limited / Full for SDR
+  videos whose range is tagged wrongly (limited video marked full looks
+  grey and dull), remembered per movie or season. Measured first: the
+  colour conversion of old SD video is right.
+- **Mark a folder watched or unwatched** (D94): local folders with their
+  subfolders, Plex and Jellyfin shows and seasons (the server marks the
+  episodes), DLNA folders, `.m3u` lists and playlists one level; at most
+  500 videos at once. Still to try: the server side on a Plex and a
+  Jellyfin show that may change.
+- **Channel, length and date in lists** (D95): "[Channel] Title" in lists
+  that mix channels, and the date and length on the right ("2 weeks
+  ago · 28:01"); lengths for Plex, Jellyfin and DLNA videos too.
+
+Fifteenth audit fixed in D96 (folder marks that could pop up late or run
+on, `find`'s complaints about folders inside, *Recently played* after a
+show mark, the online cache losing channels and exact dates). Tested in
+headless gamescope and the Flatpak (local folders, the mock DLNA server,
+real YouTube, the owner's Jellyfin test server read-only); two test
+builds made before release.
+
+v0.11.0 (planned): the first version published in the app's own Flatpak
 repository on GitHub Pages (D81), so installs update themselves (moved
-from v0.9.0 by the owner):
+from v0.9.0 by the owner, then planned for v0.10.0, released without it):
 
 - **CI:** on a tag, the build CI already makes goes into an OSTree
   repository, signed with the app's GPG key (private key only in a GitHub
@@ -260,22 +282,6 @@ from v0.9.0 by the owner):
   `FLATPAK_USER_DIR`: fresh install, update from the previous version,
   signature refused when tampered with, bundle install switching to the
   remote.
-
-Also in v0.10.0 (asked for by the owner on 2026-12-02; done on `main`,
-tested in headless gamescope, not yet on a Deck):
-
-- **Color range** in the Video menu (D93): Auto / Limited / Full for SDR
-  videos whose range is tagged wrongly (limited video marked full looks
-  grey and dull), remembered per movie or season. Measured first: the
-  colour conversion of old SD video is right.
-- **Mark a folder watched or unwatched** (D94): local folders with their
-  subfolders, Plex and Jellyfin shows and seasons (the server marks the
-  episodes), DLNA folders, `.m3u` lists and playlists one level; at most
-  500 videos at once. Still to try: the server side on a Plex and a
-  Jellyfin show that may change.
-- **Channel, length and date in lists** (D95): "[Channel] Title" in lists
-  that mix channels, and the date and length on the right ("2 weeks
-  ago · 28:01"); lengths for Plex, Jellyfin and DLNA videos too.
 
 ## Next, in this order
 
@@ -408,7 +414,7 @@ tested in headless gamescope, not yet on a Deck):
     shim, and it can add AppImages, also the latest arm64 AppImage of a
     GitHub repository. For this app, to check on a device:
     - how to install it: the app isn't on Flathub (D81). A `.flatpak`
-      bundle, the v0.10.0 repository as a remote, or an arm64 AppImage
+      bundle, the app's repository (v0.11.0) as a remote, or an arm64 AppImage
       (a second package format, only if nothing else works);
     - decoding: Android keeps the hardware decoder behind MediaCodec, so
       inside the runtime mpv most likely decodes in software (fine for

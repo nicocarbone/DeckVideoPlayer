@@ -5,6 +5,40 @@ text of its GitHub release (CI extracts it, see `docs/DEVELOPMENT.md` §7),
 so write it for people installing the app, and add one for every release.
 Design details behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
+## v0.10.0 (2026-12-02)
+
+### New
+
+- **Color range** in the Video menu, for videos that look grey and washed
+  out because the file states the wrong range of colour values (common
+  with old TV recordings). *Limited* or *Full* reads the video the other
+  way; *Auto* follows the file and shows in brackets what it says. It is
+  remembered for the movie or season, like *Picture*, and is offered for
+  SDR videos.
+- **Mark a whole folder, show, season or list as watched or unwatched**
+  from the library menu (Menu button, with the folder selected): handy
+  for a season watched in another player. The app asks first and says how
+  many videos it will mark. Local folders, SD cards, USB drives and
+  mounted shares include their subfolders; Plex and Jellyfin shows and
+  seasons are marked on the server; DLNA folders, `.m3u` lists and
+  YouTube playlists or channels mark the videos listed in them. Up to 500
+  videos at once.
+- **Length and date in lists:** online videos show when they were
+  published and how long they are, on the right ("2 weeks ago · 28:01").
+  In YouTube playlists and channels the date is YouTube's own rounding;
+  the exact date appears once a video has played. Lists that mix
+  channels show each video's channel in front of its title ("[Channel]
+  Title"). A length written in an `.m3u` list (`#EXTINF:754,Title`) is
+  shown too. Plex, Jellyfin and DLNA videos show their length, and so do
+  local videos once played.
+
+### Fixed
+
+- **A link to a video file played right after a YouTube video** could
+  take that YouTube video's title.
+- **Folder error messages** no longer start with the folder's path in
+  quotes.
+
 ## v0.9.5 (2026-11-24)
 
 ### Changed
