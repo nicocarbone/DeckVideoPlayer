@@ -60,6 +60,11 @@
   <url type="donation">https://ko-fi.com/nicocarbone</url>
   <releases>
     <!-- Set the date when tagging the release (docs/DEVELOPMENT.md §7). -->
+    <release version="0.10.1" date="2026-12-02">
+      <description>
+        <p>The left stick moves lists one line per flick: quick flicks no longer skip lines.</p>
+      </description>
+    </release>
     <release version="0.10.0" date="2026-12-02">
       <description>
         <p>Color range in the Video menu for videos that look washed out, marking a whole folder, show, season or list as watched, and the length and date of videos in lists.</p>

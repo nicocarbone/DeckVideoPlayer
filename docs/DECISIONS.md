@@ -3211,8 +3211,8 @@ release bookkeeping is done at the tag, as always.
   held for 0.5 s moved 5 lines, like the D-pad held as long. A slow noisy
   R2 pull gave mpv one key down and still jumped to the end of the list
   (its key up came only at the end: the trace's released trigger read as
-  half pulled, found in D98). Not yet on a Deck: the traces
-  are made up, so the owner's test build is the real check.
+  half pulled, found in D98). The traces are made up, so the owner's
+  test build was the real check: see D98.
 
 ## D98. Sixteenth audit (ISSUES.md Part XVI): sticks as four-way controls
 
@@ -3270,4 +3270,5 @@ part (the right stick) is noted as expected.
   selected: D-pad, straight, wobble, edge, up/down and diagonal. `hold 5`
   and `straighten 3` (0.5 s each) both left the 6th. A replay with its
   trace deleted fails the run after 4 s, and one too slow for its
-  `gamepad:2` after 7 s.
+  `gamepad:2` after 7 s. The owner tried the test build (D97 and D98)
+  on a Deck before v0.10.1.

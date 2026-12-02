@@ -5,6 +5,16 @@ text of its GitHub release (CI extracts it, see `docs/DEVELOPMENT.md` §7),
 so write it for people installing the app, and add one for every release.
 Design details behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
+## v0.10.1 (2026-12-02)
+
+### Fixed
+
+- **The left stick skipped lines** in lists on a Steam Deck when flicked
+  up and down quickly (the D-pad was fine): a flick that wasn't perfectly
+  straight could count as several presses. Each flick now moves one
+  line, a diagonal one too, and holding the stick scrolls at the D-pad's
+  pace, also when the thumb drifts onto a diagonal.
+
 ## v0.10.0 (2026-12-02)
 
 ### New

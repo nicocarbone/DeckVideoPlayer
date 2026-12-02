@@ -76,7 +76,7 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   tests: `dev-run.sh` and `headless-run.sh` use `.dev/`;
   `steam_shortcut.py` should be tested against a fake `HOME`.
 
-## Current state (2026-12-02, v0.10.0)
+## Current state (2026-12-02, v0.10.1)
 
 - v0.1.0: local folders + removable media, resume, watched markers,
   refresh-rate matching, HDR passthrough, track menus, Flatpak + SteamOS
@@ -274,15 +274,15 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   played* follows a show mark, playlist listings no longer erase cached
   channels and exact dates. The Flatpak repository planned for v0.10.0
   (D81) moved to v0.11.0.
-- Since v0.10.0 (not released): quick flicks of the left stick skipped
-  lines on a Deck while the D-pad didn't. mpv's stick keys sent stray
-  presses, so mpv is patched (D97,
-  `packaging/flatpak/patches/mpv-gamepad-axes.patch`); after the
-  sixteenth audit each stick is a four-way control holding one direction
-  (D98, `analog_key` in the header the patch adds, unit-tested from the
+- v0.10.1 (2026-12-02): quick flicks of the left stick skipped lines on
+  a Deck while the D-pad didn't. mpv's stick keys sent stray presses, so
+  mpv is patched (D97, `packaging/flatpak/patches/mpv-gamepad-axes.patch`,
+  the first patch carried on a bundled module); after the sixteenth
+  audit each stick is a four-way control holding one direction (D98,
+  `analog_key` in the header the patch adds, unit-tested from the
   patch). Reproduced and checked in headless gamescope with a virtual
-  controller (`tools/virtual-gamepad.c`, `GAMEPAD_TRACE`). The owner has
-  the D97 test build; the D98 one is not yet tried on a Deck.
+  controller (`tools/virtual-gamepad.c`, `GAMEPAD_TRACE`); the owner
+  tried the test build on a Deck.
 - Planned: see `docs/ROADMAP.md`. Next, in order: rename library sources
   (the UI's first text field), in-app SMB (libsmb2 helper), NFS,
   copies from network shares, next episode from *Continue watching*.
