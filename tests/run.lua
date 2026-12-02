@@ -2509,5 +2509,112 @@ do
     eq("nothing kept without a title", o.data.titles[E], nil)
 end
 
+-- Fifteenth audit (ISSUES.md Part XV, D96)
+do
+    local Browser = require "dvp.browser"
+    local ON = require "dvp.online"
+    local now = 1800000000
+    -- never "12 months ago"
+    eq("age: 360 days", util.age_text(now - 360 * 86400, now), "11 months ago")
+    eq("age: 364 days", util.age_text(now - 364 * 86400, now), "11 months ago")
+    eq("age: 365 days", util.age_text(now - 365 * 86400, now), "1 year ago")
+    eq("age: 330 days", util.age_text(now - 330 * 86400, now), "11 months ago")
+    -- upload dates that aren't dates
+    eq("date: month 99", ON.info_date({upload_date = "20269999"}), nil)
+    eq("date: month 13", ON.info_date({upload_date = "20261301"}), nil)
+    eq("date: day 0", ON.info_date({upload_date = "20261100"}), nil)
+    eq("date: year 0", ON.info_date({upload_date = "00000101"}), nil)
+    eq("date: last day of the year", ON.info_date({upload_date = "20261231"}),
+        os.time({year = 2026, month = 12, day = 31, hour = 12}))
+    -- a playlist's listing merges with what is known
+    local o = ON.new(nil, {resume = Resume.new(nil), cfg = config.from_text("")})
+    local A = "https://www.youtube.com/watch?v=aaaaaaaaaaa"
+    o:learned_meta(A, {title = "Played", duration = 634, date = 1700000000, channel = "Blender"})
+    local c = o.data.titles[A]
+    check("played: exact date, fresh", c.exact == true and c.t > 1000)
+    c.t = 1000
+    o:learned_meta(A, {duration = 634})
+    check("played again: fresh", o.data.titles[A].t > 1000)
+    o:listed({key = A, title = "Listed", date = 1700500000})
+    c = o.data.titles[A]
+    check("listing keeps channel, length and exact date", c.title == "Listed" and c.channel == "Blender"
+        and c.duration == 634 and c.date == 1700000000 and c.exact == true)
+    local B = "https://www.youtube.com/watch?v=bbbbbbbbbbb"
+    o:listed({key = B, title = "Two", channel = "X", duration = 60, date = 1700500000})
+    o:listed({key = B, title = "Two", date = 1700600000})
+    c = o.data.titles[B]
+    check("listing: newer approximate date, channel kept", c.date == 1700600000 and c.channel == "X"
+        and c.duration == 60 and not c.exact)
+    o:learned(A, "Renamed", nil)
+    check("a new title keeps the exact date", o.data.titles[A].exact == true and o.data.titles[A].date == 1700000000)
+    local ae = o:entry_for({url = A, key = A, title = "Listed", date = 1700500000}, "https://pl", "pl", 1)
+    eq("entry: exact date over the listing's", ae.date, 1700000000)
+    local be = o:entry_for({url = B, key = B, title = "Two", date = 1700700000}, "https://pl", "pl", 2)
+    eq("entry: the listing's date over an approximate one", be.date, 1700700000)
+    -- folder marks: each video once
+    eq("unique keys", table.concat(Browser.unique_keys({"a", "b", "a", "c", "b"}), "|"), "a|b|c")
+    -- find: hidden folders pruned there; only errors about the folder count
+    local args = table.concat(library.find_videos_args("/v/S1", false), " ")
+    check("find: hidden pruned", args:find("-name .* -prune -o -type f -print0", 1, true) ~= nil)
+    check("find: hidden walked if shown", table.concat(library.find_videos_args("/v/S1", true), " "):find("prune", 1, true) == nil)
+    local loop_es = "find: Se ha detectado un bucle en el sistema de ficheros; el siguiente directorio es parte del bucle: "
+        .. "\226\128\152/v/S1/a/up\226\128\153.\n"
+    eq("find: a loop inside is no error", library.find_videos_error({status = 1, stdout = "", stderr = loop_es,
+        error_string = ""}, "/v/S1"), nil)
+    eq("find: a folder inside it can't read is no error", library.find_videos_error({status = 1, stdout = "",
+        stderr = "find: '/v/S1/private': Permission denied\n", error_string = ""}, "/v/S1"), nil)
+    eq("find: the folder itself gone", library.find_videos_error({status = 1, stdout = "",
+        stderr = "find: \226\128\152/v/S1\226\128\153: No existe el fichero o el directorio\n", error_string = ""}, "/v/S1"),
+        "No existe el fichero o el directorio")
+    eq("find: the folder itself, C quotes", library.find_videos_error({status = 1, stdout = "",
+        stderr = "find: '/v/S1': Permission denied\n", error_string = ""}, "/v/S1"), "Permission denied")
+    eq("find: a sibling folder isn't it", library.find_videos_error({status = 1, stdout = "",
+        stderr = "find: '/v/S10': Permission denied\n", error_string = ""}, "/v/S1"), nil)
+    eq("find: didn't start", library.find_videos_error({status = -1, stdout = "", stderr = "", error_string = "init"},
+        "/v/S1"), "init")
+    eq("find: no answer at all", library.find_videos_error(nil, "/v/S1"), "cannot read folder")
+    eq("listing error: UTF-8 quotes", library.listing_error({status = 1, stdout = "",
+        stderr = "find: \226\128\152/v/x\226\128\153: Permiso denegado\n"}), "Permiso denegado")
+    eq("listing error: C quotes", library.listing_error({status = 1, stdout = "",
+        stderr = "find: '/v/x': Permission denied\n"}), "Permission denied")
+    -- the real find: a loop, a hidden folder
+    local lcfg = config.from_text("")
+    local tmp = os.tmpname()
+    os.remove(tmp)
+    util.mkdir_p(tmp .. "/a/.thumbs")
+    local function touch(path) local f = io.open(path, "w") f:write("x") f:close() end
+    touch(tmp .. "/a/.thumbs/t.mkv")
+    local utils = require("mp.utils")
+    utils.subprocess({args = {"ln", "-s", "..", tmp .. "/a/up"}, cancellable = false})
+    local res = utils.subprocess({args = library.find_videos_args(tmp, false), cancellable = false, capture_stderr = true})
+    check("find: only a loop and a hidden video: no videos, no error", res.status ~= 0
+        and library.find_videos_error(res, tmp) == nil and #library.parse_found_videos(res.stdout, tmp, lcfg) == 0)
+    touch(tmp .. "/a/e01.mkv")
+    res = utils.subprocess({args = library.find_videos_args(tmp, false), cancellable = false, capture_stderr = true})
+    local found = library.parse_found_videos(res.stdout, tmp, lcfg)
+    check("find: a video next to the loop", library.find_videos_error(res, tmp) == nil and #found == 1
+        and found[1] == tmp .. "/a/e01.mkv")
+    eq("find: missing folder", library.find_videos_error(
+        utils.subprocess({args = library.find_videos_args(tmp .. "/nope", false), cancellable = false,
+            capture_stderr = true}), tmp .. "/nope") ~= nil,
+        true)
+    for _, f in ipairs({"/a/.thumbs/t.mkv", "/a/e01.mkv", "/a/up", "/a/.thumbs", "/a"}) do os.remove(tmp .. f) end
+    os.remove(tmp)
+    -- the episodes of a marked show or season, for "Recently played"
+    local jid = string.rep("b", 32)
+    local pr = Plex.episodes_ref({backend = "plex", machine = "m1", kind = "seasons", rating_key = "8",
+                                  key = "/library/metadata/8/children"})
+    check("plex: a show's episodes", pr.key == "/library/metadata/8/allLeaves" and pr.kind == "episodes"
+        and pr.machine == "m1")
+    local season = {backend = "plex", machine = "m1", kind = "episodes", rating_key = "9", key = "/library/metadata/9/children"}
+    check("plex: a season's are its own listing", Plex.episodes_ref(season) == season)
+    eq("plex: not markable, no listing", Plex.episodes_ref({kind = "items", rating_key = "5"}), nil)
+    local jr = JF.episodes_ref({backend = "jellyfin", machine = jid, kind = "seasons", key = jid})
+    check("jellyfin: a series' episodes", jr.kind == "series_episodes" and jr.key == jid and jr.machine == jid)
+    local js = {backend = "jellyfin", machine = jid, kind = "episodes", key = jid, series = jid}
+    check("jellyfin: a season's are its own listing", JF.episodes_ref(js) == js)
+    eq("jellyfin: a library, none", JF.episodes_ref({kind = "items", key = jid}), nil)
+end
+
 print(string.format("%d checks, %d failures", count, failures))
 mp.commandv("quit", failures == 0 and "0" or "1")

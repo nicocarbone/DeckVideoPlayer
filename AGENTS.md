@@ -262,6 +262,10 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   date in lists (D95). Tested in headless gamescope, not yet on a Deck;
   Plex and Jellyfin folder marks only read-only so far. `.dev/bin/yt-dlp`
   is now 2026.11.23 (checksum as in the manifest), so dev runs play YouTube.
+  Fifteenth audit (ISSUES.md Part XV) fixed in D96: folder marks can't
+  pop up late or run on, find's complaints about what it skips inside
+  aren't errors, *Recently played* follows a show mark, playlist
+  listings no longer erase cached channels and exact dates.
 - Planned: see `docs/ROADMAP.md`. Next, in order: rename library sources
   (the UI's first text field), in-app SMB (libsmb2 helper), NFS,
   copies from network shares, next episode from *Continue watching*.

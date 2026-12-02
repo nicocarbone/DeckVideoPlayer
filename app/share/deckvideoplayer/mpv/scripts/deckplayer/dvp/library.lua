@@ -439,21 +439,54 @@ function M.parse_listing(out, path, cfg, sort_mode)
     return build_entries(path, items, cfg, sort_mode)
 end
 
+-- find's quotes around a path: 'x' in the C locale, ‘x’ in UTF-8 ones.
+local QUOTED = {"^'.-': ", "^\226\128\152.-\226\128\153: "}
+
 -- Pure: the error to show for a failed listing (find's own message, e.g.
 -- "Permission denied"), or nil when it produced entries.
 function M.listing_error(res)
     if not res then return "cannot read folder" end
     if res.status == 0 or (res.stdout or "") ~= "" then return nil end
     local line = tostring(res.stderr or ""):match("[^\n]+") or res.error_string or "cannot read folder"
-    return (line:gsub("^find: ", ""):gsub("^'.-': ", ""))
+    line = line:gsub("^find: ", "")
+    for _, q in ipairs(QUOTED) do line = line:gsub(q, "") end
+    return line
 end
 
 -- Folder marks (D94): the video files in a folder and its subfolders, at
 -- most FIND_DEPTH levels down. find(1) prints each path, NUL-terminated.
+-- Hidden files and folders are skipped there (not walked: .git, a NAS's
+-- thumbnail folders) unless the library shows them.
 M.FIND_DEPTH = 6
 
-function M.find_videos_args(path)
-    return {"find", "-L", path, "-mindepth", "1", "-maxdepth", tostring(M.FIND_DEPTH), "-type", "f", "-print0"}
+function M.find_videos_args(path, show_hidden)
+    local args = {"find", "-L", path, "-mindepth", "1", "-maxdepth", tostring(M.FIND_DEPTH)}
+    if not show_hidden then
+        -- (-mindepth 1: the folder itself is never pruned.)
+        for _, a in ipairs({"-name", ".*", "-prune", "-o"}) do args[#args + 1] = a end
+    end
+    for _, a in ipairs({"-type", "f", "-print0"}) do args[#args + 1] = a end
+    return args
+end
+
+-- Pure: the error to show when finding the videos under `path` failed, or
+-- nil. find also complains about what it skips on the way (a folder it
+-- can't read, a link looping back up): only a message about `path` itself
+-- counts ("find: ‘/x’: No such file or directory"; quoted as the locale
+-- says, so found by the path between a short quote mark on each side).
+function M.find_videos_error(res, path)
+    if not res or (res.error_string or "") ~= "" then return M.listing_error(res) end
+    if res.status == 0 or (res.stdout or "") ~= "" then return nil end
+    for line in tostring(res.stderr or ""):gmatch("[^\n]+") do
+        local rest = line:gsub("^find: ", "")
+        local p = rest:find(path, 1, true)
+        if p and p >= 2 and p <= 4 then
+            -- (Not "/x/S10" for "/x/S1", nor a file inside: only a quote mark.)
+            local close, text = rest:sub(p + #path):match("^([^:]*): (.+)$")
+            if close and #close >= 1 and #close <= 3 and not close:find("[%w%s/%.]") then return text end
+        end
+    end
+    return nil
 end
 
 -- Pure: the video files of find_videos_args()' output under `root`, as the
@@ -483,9 +516,10 @@ function M.find_videos_async(path, cfg, cb)
         cb(nil, "not an absolute path")
         return nil
     end
-    return mp.command_native_async({name = "subprocess", args = M.find_videos_args(path), capture_stdout = true,
+    local args = M.find_videos_args(path, cfg.library.show_hidden)
+    return mp.command_native_async({name = "subprocess", args = args, capture_stdout = true,
                                     capture_stderr = true, playback_only = false}, function(_, res)
-        local err = M.listing_error(res)
+        local err = M.find_videos_error(res, path)
         if err then return cb(nil, err) end
         cb(M.parse_found_videos(res.stdout, path, cfg))
     end)

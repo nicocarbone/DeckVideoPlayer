@@ -3097,3 +3097,66 @@ release bookkeeping done at the tag as always.
   length without the channel, and a played single link got its exact
   date and length (with the test cookies and yt-dlp 2026.11.23).
   Screenshots at 1280×800 and 3840×2160.
+
+## D96. Fifteenth audit (ISSUES.md Part XV, v0.10.0 on main)
+
+Gemini's audit of D93–D95 and the sensor probe, before the v0.10.0 test
+build was tried. Every finding was checked against the code: the bugs
+are fixed, one suggestion is declined and one point is not a bug. The
+release bookkeeping is done at the tag, as always.
+
+- **A late folder mark (XV 1.1):** finding a folder's videos (`find` on
+  a share, a DLNA or playlist listing) can take seconds, and its answer
+  opened the confirmation wherever the user was by then, over another
+  folder or a playing video. A `find` on a share that stopped answering
+  also ran on with no limit. Now one mark finds its videos at a time
+  (`Browser.marking`). Its answer is dropped unless the library is still
+  shown, on the same folder, with no menu open. Leaving that folder or
+  the library aborts `find`, and after 60 s (`LISTING_GIVE_UP`, as for
+  folder listings) the mark gives up with "The folder isn't answering".
+  A reload of the same folder (a download finishing) doesn't cancel it.
+  "Getting the videos…" shows after a second for every listing, not at
+  once and only for playlists. The keys are counted once each, as a
+  safeguard (lists and playlists already drop repeated links).
+- **find's complaints (XV 1.2):** a folder holding only a link that
+  loops back up made `find` exit with status 1 and no output, and the
+  app showed its raw message in the system's language. Now only a
+  message about the folder itself is an error. It is recognized by the
+  path between quote marks, without stat'ing the folder (D64):
+  `'…'` in the C locale, `‘…’` in UTF-8 ones. Loops and unreadable
+  folders inside are skipped, as in listings. Found meanwhile: folder
+  listings showed find's quoted path before the reason in UTF-8 locales
+  (`listing_error` only removed `'…'`); both styles are removed now.
+  Hidden files and folders are pruned by `find` itself unless shown, so
+  it doesn't walk `.git` or a NAS's thumbnail folders. Declined: capping
+  its output. Whole sources are never offered, the walk stops 6 levels
+  down, find detects loops, and a big tree's paths are read once.
+- **Recently played after a show mark (XV 1.3):** after the server
+  accepts a show or season mark, its episodes are listed (one more
+  request: `episodes_ref`, the season itself, Plex `allLeaves`, Jellyfin
+  `/Shows/<id>/Episodes`). The records kept here for any of them follow,
+  as for one episode. A failed listing is not reported: the mark is done,
+  and the row updates when the episode is opened, as before.
+- **Online cache (XV 2.1):** a playlist's listing replaced each cached
+  video, so a channel's page (no channel in its entries) erased channels
+  learned elsewhere, and its approximate dates replaced exact ones from
+  played videos. `Online:listed` merges instead. A date from the video
+  itself is marked `exact` and wins, in the cache and in `entry_for`
+  (also over a listing kept for 30 minutes, D91). `learned` keeps the
+  flag, and `learned_meta` refreshes the entry's age (`t`, which decides
+  what the cache forgets first).
+- **Dates (XV 2.2):** 360–364 days read "12 months ago"; months stop at
+  11 now. An upload date with an impossible month or day (or before
+  1970) gives no date instead of another one.
+- **Sensor probe (XV 3.1):** the log file is closed, and after a stall
+  the probe prints one line, not a burst to catch up. Not a bug: the
+  64-byte step. A hidraw read returns one report at a time, so it never
+  splits a device's reports, and `--device` files hold 64-byte reports.
+- **Tested:** unit tests (1225 checks, 37 new; among them a real `find`
+  with a loop and a hidden folder). In headless gamescope, with a `find`
+  wrapper that waited 4 s before searching: "Looking for videos…" after
+  a second. Opening the folder meanwhile left no dialog afterwards, and
+  waiting on the library still asked "Mark 3 videos as watched?". With
+  70 s, "The folder isn't answering" came at 60 s, and no dialog
+  followed. Plex and Jellyfin parts (the episode listings) by unit tests
+  only, like the server side of D94.

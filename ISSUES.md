@@ -1,12 +1,144 @@
 # Code Audit: Findings & Optimization Opportunities
 
-**Status review (2026-11-22, v0.9.4 work):** every finding in Parts I–XIV was checked
+**Status review (2026-12-02, v0.10.0 work):** every finding in Parts I–XV was checked
 against the code. Each has a **Status** line: *Solved*, *Partly solved*
 (the rest declined, with the reason), *Not solved (declined)* with the
 reason, *Accepted (by design)*, or *Not a bug* (the finding doesn't match the code). The reasoning for each part is in
 `docs/DECISIONS.md` (Part I: D20–D26, II: D35, III: D39, IV: D40, V: D45,
 VI: D49, VII: D53, VIII: D59, IX: D68, X: D70, XI: D78, XII: D80, XIII: D85,
-XIV: D92).
+XIV: D92, XV: D96).
+
+---
+
+# Part XV — v0.10.0 Pre-Release Audit: Color Range, Folder Watched Marks, List Metadata & Sensor Probe (2026-12-02)
+
+All `1188` Lua checks and `30` Python tests in `tests/run.sh` pass. The changes on `main` since `v0.9.5` (`D93`–`D95`: `dvp/looks.lua`, `dvp/player.lua`, `dvp/videomemory.lua`, `dvp/browser.lua`, `dvp/library.lua`, `dvp/online.lua`, `dvp/plex.lua`, `dvp/jellyfin.lua`, `dvp/util.lua`, `main.lua`, and `tools/deck-sensors.py`) were audited and verified live against `mpv v0.41.0`:
+* **Color range (`dvp/looks.lua`, `dvp/player.lua`, `dvp/videomemory.lua`, `main.lua`, D93):** Verified in `mpv` on an SD H.264 video tagged full range (`-color_range pc`): setting *Color range* to *Limited* applies `@dvp-levels:format=colorlevels=limited`, keeps `video-dec-params/colorlevels = full` (so the tag shown in the menu and info panel stays accurate), and keeps `video-out-params/colorlevels = limited` cleanly across both *Clean-up: Light* (`fspp=qp=4`) and *Clean-up: Strong* (`fspp=qp=8,hqdn3d=...`). HDR gating, `OUR_FILTERS` stripping, and `VideoMemory` normalization all work cleanly. No bugs found.
+* **Security / vulnerability check:** No new command-injection, path-traversal, or secret-handling issues were introduced (`find_videos_args` requires absolute paths and passes arguments as an argv array; Plex `rating_key` is validated with `^%d+$` and Jellyfin `key` with `M.safe_id`; `tools/deck-sensors.py` opens hidraw read-only).
+
+Below are the verified bugs, robustness issues, optimization notes, and pre-release items found in `v0.10.0`.
+
+---
+
+## 1. Folder Watched Marks (`D94`: `dvp/browser.lua`, `dvp/library.lua`)
+
+### 1.1. `dvp/browser.lua` & `dvp/library.lua`: Async `Browser:mark_folder` lacks a location/active guard, timeout, and cancellation — stale confirmation dialogs can pop up over playback or another folder, and hung shares leak `find` processes
+
+* **Severity:** High (Bug / Reliability)
+* **Location:**
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/browser.lua` (`M:mark_folder` lines 595–632, `M:confirm_local_marks` lines 655–676)
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/library.lua` (`M.find_videos_async` lines 481–492)
+* **Problems:**
+  1. **Stale confirmation dialog over playback or another folder:** Neither the `"listing"` callback (`backend:list`, lines 603–614 — which can take seconds for a YouTube playlist or DLNA folder) nor the `"files"` callback (`library.find_videos_async`, lines 620–630 — which can take seconds on an SD card or SMB share) checks `self.active`, `self:location() == loc`, or `not self.ctx.menu:is_open()` before calling `self:confirm_local_marks(...)` → `self.ctx.menu:open(...)`. If the user navigates to another folder or starts playing a video while `find` / `yt-dlp` / DLNA is running, the *"Mark N videos as watched?"* confirmation dialog pops up directly over the playing video or current menu.
+  2. **No timeout or subprocess abort on hung shares:** Unlike `Browser:load_folder` (`LISTING_GIVE_UP`) and `Online:read_list` (`READ_WAIT = 10 s`), `Browser:mark_folder` discards the handle returned by `library.find_videos_async` and sets no timeout. On a hung SMB/NFS share, the `find` process is never aborted by `Browser:cancel_listing()` / `hide()` (and if the share recovers later during playback, its callback opens the confirmation dialog).
+  3. **Duplicate keys when marking local folders:** Lines 627–628 (`for _, path in ipairs(paths) do keys[#keys + 1] = self:local_key(path) end`) do not deduplicate `keys` after mapping downloaded online videos to `online:<url>`, which can over-count if two files map to the same key.
+  4. **Missing progress feedback for slow DLNA / network `.m3u` lists:** Line 602 only shows `"Getting the videos…"` for `entry.server.kind == "playlist"`, not for `container` (DLNA) or `list` (`.m3u` on a share).
+* **Suggested Fix:**
+  * Capture `loc = self:location()` and a generation counter in `mark_folder`, and ignore the callback if `not self.active or self:location() ~= loc or self.ctx.menu:is_open()`.
+  * Keep the handle returned by `library.find_videos_async`, abort it on `cancel_listing()` / `hide()`, and apply a timeout (matching `LISTING_GIVE_UP`) so hung shares fail cleanly with a toast.
+  * Deduplicate `keys` after `self:local_key(path)`.
+
+> **Status: Solved** (D96). (1, 2) Confirmed: neither callback checked where the user was, and `find` had no timeout. One mark finds its videos at a time (`Browser.marking`). Its answer is dropped unless the library is still shown, on the same folder, with no menu open. Leaving that folder or the library aborts `find`, and after 60 s (`LISTING_GIVE_UP`, as for folder listings) the app gives up with "The folder isn't answering". Checked in headless gamescope with a `find` slowed down to 4 s: opening the folder meanwhile left no dialog, and waiting on the same screen still asked. With a 70 s `find`, the toast came at 60 s and no dialog followed. (3) Not possible today (lists and playlists drop repeated links when read, and a download is one file per link), but the count is of distinct keys now, which costs nothing. (4) "Getting the videos…" now shows after a second for every listing (DLNA folders and lists too), and no longer flashes when a playlist's listing is already kept.
+
+---
+
+### 1.2. `dvp/library.lua`: `find -L` reports a raw symlink-loop error on empty folders containing a loop, and has no stdout/entry cap
+
+* **Severity:** Low–Medium (Bug / Robustness)
+* **Location:** `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/library.lua` (`M.find_videos_args` lines 455–457, `M.find_videos_async` lines 481–492, `M.listing_error` lines 430–435)
+* **Problem:**
+  1. Verified in `mpv`: on a folder containing only a symlink loop (`loop/self -> loop`) and no videos, `find -L` exits with status `1` and empty stdout, causing `library.listing_error` to surface `find`'s raw localized stderr (`"File system loop detected..."`) instead of `"No videos in this folder"`.
+  2. `find -L` walks up to `FIND_DEPTH = 6` levels and buffers unbounded stdout in memory before `parse_found_videos` filters by extension and `confirm_local_marks` checks `#keys > MARK_MAX` (`500`). A NAS folder with a symlink to a large directory tree can buffer megabytes of non-video paths.
+* **Suggested Fix:** Treat symlink-loop warnings separately (or continue returning `{}` when `find` only warned about a loop), and consider capping captured stdout size or pruning hidden directories inside `find` (`-name '.*' -prune`) when `not cfg.library.show_hidden` so hidden trees like `.git` / `.parts` aren't walked at all.
+
+> **Status: Partly solved** (D96). (1) Confirmed: find exits with status 1 and no output, and the app showed its raw message, in the system's language (for example Spanish). Now only a message about the folder itself counts as an error, recognized by the path between quote marks (`'…'` in the C locale, `‘…’` in UTF-8 ones). Loops and unreadable folders inside are skipped, so such a folder says "No videos in this folder". Found meanwhile: in UTF-8 locales folder listings showed find's path in front of the reason ("‘/x’: Permission denied"); both quote styles are removed now. (2) Hidden files and folders are pruned by `find` itself unless the library shows them. Declined: capping the output. Whole sources are never offered, the walk stops 6 levels down, find detects loops, and a big tree's paths are read once and dropped.
+
+---
+
+### 1.3. `dvp/browser.lua`: Marking a Plex or Jellyfin show/season watched/unwatched leaves *Recently played* entries in `resume.json` stale
+
+* **Severity:** Low (UX Consistency)
+* **Location:** `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/browser.lua` (`M:mark_server_folder` lines 680–699 vs `M:mark` lines 515–534)
+* **Note:** Single-episode marks (`Browser:mark`) update the matching entry in `resume.json` (`mark_recent`) so *Recently played* stays in sync. Because `mark_server_folder` sends one show/season-level request to Plex or Jellyfin without fetching episode keys, any episodes of that show in *Recently played* keep showing their old progress bar/watched state until opened (where `resolve` syncs from the server).
+
+> **Status: Solved** (D96). After the server accepts a show or season mark, its episodes are listed (one more request: the season itself, Plex `allLeaves` for a show, Jellyfin `/Shows/<id>/Episodes`). The records kept here for any of them follow, as for one episode. If that listing fails, nothing is said: the mark itself is done, and the row updates when the episode is opened, as before. Unit tests for the listings (`episodes_ref`). Like the rest of server folder marks, tried read-only only so far.
+
+---
+
+## 2. Online Video List Metadata (`D95`: `dvp/online.lua`, `dvp/util.lua`)
+
+### 2.1. `dvp/online.lua`: `list_playlist` overwrites cached `channel`, `duration`, and exact `date` instead of merging; `entry_for` lets approximate playlist dates win over exact played dates; `learned_meta` doesn't refresh `c.t`
+
+* **Severity:** Medium (Bug)
+* **Location:** `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/online.lua` (`M:entry_for` lines 817–827, `M:list_playlist` lines 924–929, `M:learned_meta` lines 990–1003)
+* **Problems:**
+  1. **Cache clobbering on playlist refresh:** In `M:list_playlist` lines 924–929:
+     ```lua
+     for _, link in ipairs(listing.links) do
+         if link.title and not link.folder then
+             self.data.titles[link.key] = {title = link.title, channel = link.channel, duration = link.duration,
+                                           date = link.date, t = os.time()}
+         end
+     end
+     ```
+     Unlike `M:learned` (lines 974–977), which preserves fields from `old = self.data.titles[key]`, `list_playlist` replaces the entire table. Verified in `mpv`: after a video had `{channel = "Blender", date = 1700000000, duration = 634}` cached, refreshing a channel listing whose flat entry had `channel = nil, date = nil` overwrote the cache to `{channel = nil, date = nil, duration = 634}` — erasing the video's channel (so `[Channel]` vanishes in mixed `.m3u` lists) and erasing its exact publishing date.
+  2. **Approximate playlist date wins over exact played date for 30 minutes:** In `M:entry_for` line 827, `date = link.date or tonumber(cached.date)` prefers the flat listing's approximate `link.date` over `cached.date`. While the playlist listing stays cached in `self.listings` (`LISTING_KEEP = 30 min`), playing a video saves its exact date to `self.data.titles[key].date`, yet returning to the playlist still displays the approximate `link.date` (verified: `entry.date == approx_date`, `is_approx = true`).
+  3. **`learned_meta` leaves `c.t` stale:** When `self.data.titles[key]` already exists, `M:learned_meta` (lines 990–1003) updates `duration`, `date`, and `channel` without updating `c.t = os.time()` (verified: `c.t` remains `1000`), making recently played videos look old to `CACHE_MAX` pruning in `save()`.
+* **Suggested Fix:**
+  * Merge with `old = self.data.titles[link.key]` in `M:list_playlist` so `link.channel or old.channel`, `link.duration or old.duration`, and exact dates aren't lost when a flat listing omits them (and optionally track `exact_date = true` on `learned_meta` so approximate dates never overwrite exact ones and `entry_for` prefers exact `cached.date`).
+  * Set `c.t = os.time()` inside `M:learned_meta`.
+
+> **Status: Solved** (D96). All three confirmed. A playlist's listing now merges into what is known (`Online:listed`): a channel and length stay when the listing has none. A date learned from the video itself is marked `exact` and wins over a listing's approximate one, both in the cache and in `entry_for` (also while a listing is kept for 30 minutes). `learned` keeps the flag. `learned_meta` refreshes `t`. Unit tests.
+
+---
+
+### 2.2. `dvp/util.lua` & `dvp/online.lua`: `util.age_text` outputs `"12 months ago"` for 360–364 days, and `Online.info_date` accepts out-of-range `upload_date` digits
+
+* **Severity:** Low–Medium (Bug)
+* **Location:**
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/util.lua` (`M.age_text`, lines 79–90)
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/online.lua` (`M.info_date`, lines 492–499)
+* **Problems:**
+  1. `AGES` uses `365 * 86400` for a year and `30 * 86400` for a month, so ages of `360`–`364` days produce `math.floor(360 / 30) = 12` → **`"12 months ago"`** (verified in `mpv`: `360 d` and `364 d` return `"12 months ago"`, `365 d` returns `"1 year ago"`).
+  2. `Online.info_date` matches `^(%d%d%d%d)(%d%d)(%d%d)$` and passes `year`, `month`, `day` straight to `os.time(...)` without range checks. Because `mktime` normalizes overflowed dates, verified in `mpv`: `upload_date = "20269999"` yields `2033305200` (year 2034) and `"00000101"` yields `-62167161972` (~2026 years ago).
+* **Suggested Fix:** Clamp months in `util.age_text` (`math.min(11, n)` or treat `>= 360` days as `"11 months ago"` / `"1 year ago"`), and validate `y >= 1970` (or `y >= 1900`), `1 <= m <= 12`, `1 <= d <= 31` in `Online.info_date`.
+
+> **Status: Solved** (D96). (1) Months stop at 11: 360–364 days read "11 months ago", 365 "1 year ago". (2) An upload date before 1970, or with a month outside 1–12 or a day outside 1–31, gives no date. yt-dlp doesn't send such dates, but the check is free. Unit tests.
+
+---
+
+## 3. Motion Sensor Probe (`tools/deck-sensors.py`) & Pre-Release Bookkeeping
+
+### 3.1. `tools/deck-sensors.py`: Minor hygiene issues in the standalone probe script
+
+* **Severity:** Low (Tooling / Hygiene — not part of the Flatpak app)
+* **Location:** `tools/deck-sensors.py` (`Out` lines 193–207, `open_controller` lines 233–236, `main` lines 281–295)
+* **Notes:**
+  1. `Out.__init__` opens `args.log` (`self.log = open(log_path, "w")`) without closing it explicitly before `main()` returns.
+  2. Lines 285–286 (`if samples and now - t0 >= next_line: next_line += 0.2`) accumulate a print backlog after any pause `> 0.2 s`, bursting consecutive 250 Hz reports until `next_line` catches up (`next_line = now - t0 + 0.2` avoids the burst).
+  3. Stepping by `64` bytes in `range(0, len(data), 64)` works for single `hidraw` packet reads (64 or 65 bytes), but loses sync if `--device` reads concatenated 65-byte reports with leading report-ID bytes.
+
+> **Status: Solved** (D96), (3) not a bug. (1) The log is closed (`main` runs `record` and closes it in `finally`). (2) The next line is 0.2 s after the last one printed, so a stall gives one line, not a burst. (3) Not a bug: a read on a hidraw node returns one report at a time (kernel hidraw documentation), so a device read never holds two reports. `parse_report` already takes a report-ID byte in front. The 64-byte step only splits a `--device` file, and the tests write those with 64-byte reports.
+
+---
+
+### 3.2. Pre-Release Bookkeeping (`v0.10.0`)
+
+* **Severity:** Info
+* **Location:** `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/version.lua` (`"0.9.5"`), `CHANGELOG.md` (latest section `## v0.9.5 (2026-11-24)`), `packaging/flatpak/io.github.nicocarbone.DeckVideoPlayer.metainfo.xml` (latest `<release>` is `0.9.5`).
+* **Note:** Expected while `v0.10.0` is still in development on `main`; add `v0.10.0` version/changelog/metainfo entries and verify Plex/Jellyfin folder marks live against a throwaway show before tagging `v0.10.0`.
+
+> **Status: Accepted (by design)**. Version, CHANGELOG and metainfo are done at the v0.10.0 tag, as for every release (`tests/run.sh` checks them). Trying Plex and Jellyfin folder marks for real, on a show that may change, is on the owner's list for the test build (D94).
+
+---
+
+## 4. v0.10.0 (Part XV) Summary Checklist
+
+> Done in D96, except capping `find`'s output (declined, see 1.2); the release bookkeeping is done when tagging.
+
+- [x] **Folder Marks (`dvp/browser.lua`, `dvp/library.lua`, D94):** Guard `mark_folder` async callbacks (`self.active`, `self:location() == loc`, `not menu:is_open()`) so late confirmations never pop up over playback or another folder; track/abort `find_videos_async` on `cancel_listing()` and add a timeout for hung shares; deduplicate `keys` after `local_key`; optionally prune hidden directories in `find` when `not show_hidden` and handle empty symlink-loop directories gracefully.
+- [x] **Online List Metadata (`dvp/online.lua`, `dvp/util.lua`, D95):** Merge with existing `self.data.titles[key]` in `Online:list_playlist` instead of overwriting `channel`/`date`/`duration`; prefer exact `cached.date` over approximate `link.date` in `entry_for`; refresh `c.t = os.time()` in `learned_meta`; avoid `"12 months ago"` for 360–364 days in `util.age_text`; validate `year`/`month`/`day` bounds in `Online.info_date`.
+- [ ] **Probe Script & Release (`tools/deck-sensors.py`, `v0.10.0`):** Close `Out.log`, avoid `next_line` print bursts after stalls, and complete `v0.10.0` release bookkeeping + live Plex/Jellyfin folder-mark verification before tagging.
 
 ---
 

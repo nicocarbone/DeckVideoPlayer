@@ -205,6 +205,11 @@ class Out:
                 except (OSError, ValueError):
                     pass
 
+    def close(self):
+        if self.log:
+            self.log.close()
+            self.log = None
+
 
 def open_controller(out, device):
     """-> (fd, path, first reports) of the node sending Deck state reports, or (None, ...)."""
@@ -252,6 +257,14 @@ def main(argv=None):
     ap.add_argument("--device", help="read this file instead of finding the controller (for testing)")
     args = ap.parse_args(argv)
     out = Out(args.log)
+    try:
+        return record(args, out)
+    finally:
+        out.close()
+
+
+def record(args, out):
+    """Finds the controller, records and prints the summary. -> exit status."""
     if args.wait > 0:
         time.sleep(args.wait)
     out("Deck motion sensor probe (read-only)")
@@ -283,7 +296,8 @@ def main(argv=None):
                 if rep:
                     samples.append((now, rep))
             if samples and now - t0 >= next_line:
-                next_line += 0.2
+                # (From now: after a stall, one line, not a burst to catch up.)
+                next_line = now - t0 + 0.2
                 r = samples[-1][1]
                 a = [v / ACCEL_PER_G for v in r["accel"]]
                 g = [v / GYRO_PER_DPS for v in r["gyro"]]

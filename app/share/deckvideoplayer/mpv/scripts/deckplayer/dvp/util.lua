@@ -84,6 +84,8 @@ function M.age_text(t, now)
     local d = math.max(0, now - t)
     for _, u in ipairs(AGES) do
         local n = math.floor(d / u[1])
+        -- (360 to 364 days: still "11 months", never "12 months".)
+        if u[2] == "month" then n = math.min(n, 11) end
         if n >= 1 then return string.format("%d %s%s ago", n, u[2], n == 1 and "" or "s") end
     end
     return "1 minute ago"

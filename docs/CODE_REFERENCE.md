@@ -156,7 +156,8 @@ Responsibilities:
 `expand_path` (`~`, `$VAR`, `${VAR}`, strips trailing `/`), `join`,
 `basename`, `dirname`, `extension` (lowercase), `strip_extension`,
 `format_time(sec, force_hours)`, `age_text(t, now)` ("3 weeks ago", in the
-largest whole unit; nil for a time not known or still to come, D95),
+largest whole unit, never "12 months"; nil for a time not known or still
+to come, D95),
 `ass_escape` (makes text literal for
 libass, same technique as mpv's osc), `utf8_len`, `utf8_truncate(s, n)`
 (adds `…`), `natural_key` (zero-pads digit runs to 12 → "Ep 2" < "Ep 10"),
@@ -276,12 +277,17 @@ after its last pull (D90).
   returns the handle for `mp.abort_async_command`. Pure helpers:
   `parse_listing(out, path, cfg, sort_mode)` (NUL-separated records,
   names may hold tabs and newlines) and `listing_error(res)` (find's
-  reason, e.g. "Permission denied"; partial output counts as success).
+  reason, e.g. "Permission denied", without the path in either quote
+  style; partial output counts as success).
 - `find_videos_async(path, cfg, cb)` (D94): the video files in a folder
-  and its subfolders (`FIND_DEPTH` = 6 levels, `find_videos_args(path)`:
-  `find -L … -type f -print0`), for *Mark folder as watched*. Pure
+  and its subfolders (`FIND_DEPTH` = 6 levels, `find_videos_args(path,
+  show_hidden)`: `find -L … -type f -print0`, hidden names pruned there
+  unless shown), for *Mark folder as watched*; returns the handle. Pure
   `parse_found_videos(out, root, cfg)`: configured extensions, nothing in
-  or under a hidden name unless `show_hidden`, sorted, each once.
+  or under a hidden name unless `show_hidden`, sorted, each once; pure
+  `find_videos_error(res, path)`: only find's complaints about `path`
+  itself count, not about what it skipped inside (a loop, a folder it
+  can't read; D96).
 - `display_name(name, is_dir, clean)`: strips the extension; with `clean`,
   `.`/`_` → spaces when the name has no spaces.
 - `download_folder(cfg)` → the expanded `[library] download_folder` or
@@ -524,7 +530,9 @@ the file fail at once via `stream-open-filename`, D45),
 never falls back to the account token), `report(item, state, time, duration, sync)`,
 `set_watched(item, watched, cb, sync)` (a show or season: all its
 episodes), pure `folder_markable(ref)` (a show or season folder entry,
-which carries its `rating_key`, D94), `metadata(machine, key, cb)` (full
+which carries its `rating_key`, D94), pure `episodes_ref(ref)` (the
+listing of all its episodes: the season itself, or a show's `allLeaves`,
+D96), `metadata(machine, key, cb)` (full
 metadata for Video info: `cb(md, err, server_name)`),
 `remove_from_continue(item, cb)` (`PUT /actions/removeFromContinueWatching`,
 D50), `resolve(machine, key, siblings, cb)` (a *Recently played* entry →
@@ -622,7 +630,8 @@ server needs the token), `report(item, state, time, duration, sync)`
 (`/Sessions/Playing`, `…/Progress`, `…/Stopped`), `set_watched(item,
 watched, cb, sync)` (`/UserPlayedItems`; a series or season: all its
 episodes), pure `folder_markable(ref)` (series and seasons only, D94),
-`describe(path)`,
+pure `episodes_ref(ref)` (a season itself, a series as `series_episodes`,
+D96), `describe(path)`,
 `fetch_range(…)`, `forget_session(id)`, `forget_token(id)`,
 `download_info(item, cb)` / pure `download_parts(it, base)`
 (`/Items/<id>/Download`, honours `CanDownload`, D60). `readonly`
@@ -706,7 +715,7 @@ yt-dlp `-f` and `-S` (ends in `/bv`: a video with no sound, D92), `sub_langs(sla
 `raw_options(sort, langs, cookies)` (mpv's `ytdl-raw-options`),
 `error_text(stderr)` → message, retry, `parse_info(json)` (a `-J`
 answer: title, channel, duration, date, live, size, format ids, playlist),
-`info_date(j)` (timestamp, else upload date at noon), `label_entries(entries)`
+`info_date(j)` (timestamp, else a valid upload date at noon), `label_entries(entries)`
 ("[Channel] Title" only when the videos come from more than one channel,
 D95),
 `download_args(url, formats, dir, langs)`.
@@ -749,7 +758,9 @@ titles arrive),
 `stop_titles()` (the list was left: browser's `cancel_listing`),
 `learned(key, title, channel, entries)` (keeps a known length and date),
 `learned_meta(key, info)` (length, date and channel from a yt-dlp answer,
-D95), `found_playlist(key, info)`,
+D95; its date is `exact`), `listed(link)` (a playlist listing's video,
+merged with what is known; an `exact` date wins over the listing's,
+D96), `found_playlist(key, info)`,
 `resolve(id, key, siblings, cb)` (alone after 15 s), `item_for(path)` (a
 link, or a downloaded file through its download), `prepare` (the local
 position; records the video's list), `set_watched` (local), `describe`,
@@ -1055,7 +1066,12 @@ State: `stack` of locations `{path, label, is_root?}`, `entries`,
   playlist: the backend's `list`, one level), nil for sources and other
   folders; `mark_folder(entry, watched)`, `confirm_mark(entry, watched,
   count, action)`, `confirm_local_marks(entry, watched, keys, files)` (at
-  most `MARK_MAX` = 500), `mark_server_folder(entry, watched)`; pure
+  most `MARK_MAX` = 500, each key once: pure `unique_keys`),
+  `mark_server_folder(entry, watched)` (then `mark_recent_episodes`: the
+  episodes' *Recently played* records follow); one mark finding its
+  videos at a time (`self.marking`, `cancel_mark()` on `hide` and on
+  leaving the folder, given up after `LISTING_GIVE_UP`; a late answer is
+  dropped once the user moved on, D96); pure
   `mark_noun(e)` → "folder" / "show" / "season" / "list"), remove from Continue watching
   (`remove_from_continue(entry)`, Plex *Continue watching* only), remove
   from recently played, video info (`video_info(entry)`, also on View),

@@ -812,6 +812,15 @@ function M.folder_markable(ref)
     return type(ref) == "table" and ref.rating_key ~= nil and (ref.kind == "seasons" or ref.kind == "episodes")
 end
 
+-- Pure: the listing of every episode of such a show or season (its rows
+-- in "Recently played" follow a mark), or nil.
+function M.episodes_ref(ref)
+    if not M.folder_markable(ref) then return nil end
+    if ref.kind == "episodes" then return ref end
+    return {backend = M.ID, machine = ref.machine, key = "/library/metadata/" .. ref.rating_key .. "/allLeaves",
+            kind = "episodes"}
+end
+
 -- Marks an item watched/unwatched on the server (a show or season: all its
 -- episodes). cb(ok).
 function M:set_watched(item, watched, cb, sync)

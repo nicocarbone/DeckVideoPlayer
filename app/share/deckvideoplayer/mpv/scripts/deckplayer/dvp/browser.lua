@@ -145,6 +145,8 @@ end
 function M:load()
     local loc = self:location()
     self:cancel_listing()   -- of the folder we are leaving
+    -- (A folder mark of this folder survives a reload, e.g. after a download.)
+    if self.marking and self.marking.loc ~= loc then self:cancel_mark() end
     self.error = nil
     self.downloads_stale = nil
     if not loc then
@@ -334,6 +336,7 @@ end
 function M:hide()
     self.active = false
     self:cancel_listing()
+    self:cancel_mark()
     self.marquee:reset()
     self.layer:clear()
 end
@@ -593,14 +596,42 @@ function M.mark_noun(e)
 end
 
 -- Marks everything in folder entry `entry` (see mark_scope), after asking.
+-- Finding the videos may take a while (a network share, a playlist): one
+-- mark at a time, given up after LISTING_GIVE_UP, and a late answer is
+-- dropped once the user has moved on (another folder, a video, a menu).
 function M:mark_folder(entry, watched)
     local scope = self:mark_scope(entry)
     if scope == "server" then
         self:confirm_mark(entry, watched, nil, function() self:mark_server_folder(entry, watched) end)
-    elseif scope == "listing" then
+        return
+    end
+    if not scope then return end
+    self:cancel_mark()
+    local job = {loc = self:location(), timers = {}}
+    self.marking = job
+    job.timers[1] = mp.add_timeout(1, function()
+        if self.marking == job then
+            self.ctx.toast(scope == "files" and "Looking for videos…" or "Getting the videos…")
+        end
+    end)
+    job.timers[2] = mp.add_timeout(LISTING_GIVE_UP, function()
+        if self.marking ~= job then return end
+        self:cancel_mark()
+        if self.active then
+            self.ctx.toast(scope == "files" and "The folder isn't answering" or "No answer: try again later")
+        end
+    end)
+    -- True if the answer is still wanted (the job ends either way).
+    local function wanted()
+        if self.marking ~= job then return false end
+        job.handle = nil   -- (finished)
+        self:cancel_mark()
+        return self.active and self:location() == job.loc and not self.ctx.menu:is_open()
+    end
+    if scope == "listing" then
         local backend = self.ctx.servers:for_ref(entry.server)
-        if entry.server.kind == "playlist" then self.ctx.toast("Getting the videos…") end
         backend:list(entry.server, function(entries, err)
+            if not wanted() then return end
             if not entries then
                 self.ctx.toast(err or ("Can't reach the " .. backend.NAME .. " server"))
                 return
@@ -612,14 +643,9 @@ function M:mark_folder(entry, watched)
             end
             self:confirm_local_marks(entry, watched, keys)
         end, true)   -- (quiet: online lists don't look for titles)
-    elseif scope == "files" then
-        local done = false
-        local slow = mp.add_timeout(1, function()
-            if not done then self.ctx.toast("Looking for videos…") end
-        end)
-        library.find_videos_async(entry.path, self.cfg, function(paths, err)
-            done = true
-            slow:kill()
+    else
+        job.handle = library.find_videos_async(entry.path, self.cfg, function(paths, err)
+            if not wanted() then return end
             if not paths then
                 self.ctx.toast(err or "Can't read the folder")
                 return
@@ -629,6 +655,28 @@ function M:mark_folder(entry, watched)
             self:confirm_local_marks(entry, watched, keys, true)
         end)
     end
+end
+
+-- Stops a folder mark still finding its videos (see mark_folder).
+function M:cancel_mark()
+    local job = self.marking
+    if not job then return end
+    self.marking = nil
+    for _, timer in ipairs(job.timers) do timer:kill() end
+    if job.handle then mp.abort_async_command(job.handle) end
+end
+
+-- Pure: `keys` without repeats, in order (a list may hold a link twice;
+-- two files may be copies of one online video).
+function M.unique_keys(keys)
+    local out, seen = {}, {}
+    for _, k in ipairs(keys) do
+        if not seen[k] then
+            seen[k] = true
+            out[#out + 1] = k
+        end
+    end
+    return out
 end
 
 -- Asks before marking: "Mark 13 videos as watched?" (`count`), or for a
@@ -653,6 +701,7 @@ end
 -- folder or a list), after asking. `files`: a local folder (its subfolders
 -- can be marked one at a time).
 function M:confirm_local_marks(entry, watched, keys, files)
+    keys = M.unique_keys(keys)
     local noun = M.mark_noun(entry)
     if #keys == 0 then
         self.ctx.toast("No videos in this " .. noun)
@@ -694,8 +743,31 @@ function M:mark_server_folder(entry, watched)
             entry.state = watched and {watched = true} or nil
             self.ctx.toast(noun:sub(1, 1):upper() .. noun:sub(2) .. " marked as " .. (watched and "watched" or "unwatched"))
             self:render()
+            self:mark_recent_episodes(backend, item, watched)
         end)
     end)
+end
+
+-- After a server show or season was marked: the records of its episodes
+-- here (their rows in "Recently played") follow, as for one video. Needs
+-- the episode list, so one more request; nothing is said if it fails.
+function M:mark_recent_episodes(backend, item, watched)
+    local ref = backend.episodes_ref and backend.episodes_ref(item)
+    if not ref then return end
+    local resume = self.ctx.resume
+    backend:list(ref, function(entries)
+        local changed = false
+        for _, e in ipairs(entries or {}) do
+            local key = not e.is_dir and e.server and backend.recent_key(e.server)
+            if key and resume:get(key) then
+                if watched then resume:mark_watched(key) else resume:mark_unwatched(key) end
+                changed = true
+            end
+        end
+        if not changed then return end
+        resume:flush()
+        if self.active and not self:location() then self:render() end
+    end, true)
 end
 
 -- Hides a server item from "Continue watching" (also in its other apps),

@@ -494,8 +494,10 @@ function M.info_date(j)
     local ts = tonumber(j.timestamp) or tonumber(j.release_timestamp)
     if ts and ts > 0 then return math.floor(ts) end
     local y, m, d = tostring(j.upload_date or ""):match("^(%d%d%d%d)(%d%d)(%d%d)$")
-    if y then return os.time({year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 12}) end
-    return nil
+    y, m, d = tonumber(y), tonumber(m), tonumber(d)
+    -- (os.time would turn a 13th month or a 40th day into another date.)
+    if not y or y < 1970 or m < 1 or m > 12 or d < 1 or d > 31 then return nil end
+    return os.time({year = y, month = m, day = d, hour = 12})
 end
 
 -- Pure: a channel's name from a yt-dlp answer or listing entry, or nil.
@@ -824,7 +826,8 @@ function M:entry_for(link, list_path, list_name, pos)
     self.items[play] = item
     -- (A downloaded copy is found by item_for through its download.)
     return {label = label, name = label, is_dir = false, path = self:downloaded(item) or play, pos = pos,
-            server = item, state = self:state_of(item), date = link.date or tonumber(cached.date)}
+            server = item, state = self:state_of(item),
+            date = cached.exact and tonumber(cached.date) or link.date or tonumber(cached.date)}
 end
 
 -- Downloads that finished (or were deleted) since the entries were made:
@@ -922,10 +925,7 @@ function M:list_playlist(loc, cb, quiet)
             self:learned(url, listing.title, listing.channel)
         end
         for _, link in ipairs(listing.links) do
-            if link.title and not link.folder then
-                self.data.titles[link.key] = {title = link.title, channel = link.channel, duration = link.duration,
-                                              date = link.date, t = os.time()}
-            end
+            if link.title and not link.folder then self:listed(link) end
         end
         self:save()
         self:keep_listing(url, listing)
@@ -974,7 +974,7 @@ function M:learned(key, title, channel, entries)
     local old = type(self.data.titles[key]) == "table" and self.data.titles[key] or {}
     channel = type(channel) == "string" and util.trim(channel) ~= "" and util.trim(channel) or old.channel
     self.data.titles[key] = {title = title, channel = channel, duration = old.duration, date = old.date,
-                             t = os.time()}
+                             exact = old.exact, t = os.time()}
     for _, e in ipairs(entries or {}) do
         local item = e.server
         if item and item.key == key and item.untitled then
@@ -983,6 +983,19 @@ function M:learned(key, title, channel, entries)
         end
         if item and item.key == key and channel then item.channel = channel end
     end
+end
+
+-- A video of a playlist's listing (`link`: playlist_links) is kept with
+-- what it says: title, and channel, length and date where it has them.
+-- What was known stays where the listing says nothing (a channel's own
+-- page names no channel), and a date from the video itself (`exact`) wins
+-- over the listing's approximate one ("3 weeks ago", D95).
+function M:listed(link)
+    local old = type(self.data.titles[link.key]) == "table" and self.data.titles[link.key] or {}
+    local exact = old.exact and tonumber(old.date) and true or nil
+    self.data.titles[link.key] = {
+        title = link.title, channel = link.channel or old.channel, duration = link.duration or old.duration,
+        date = exact and old.date or link.date or old.date, exact = exact, t = os.time()}
 end
 
 -- A video's length and publishing date, learnt from yt-dlp (`info`:
@@ -994,11 +1007,12 @@ function M:learned_meta(key, info)
         -- (A link titled by its list: yt-dlp's title is kept too, the list's
         -- still wins.)
         if not info.title then return end
-        c = {title = info.title, t = os.time()}
+        c = {title = info.title}
         self.data.titles[key] = c
     end
+    c.t = os.time()   -- (just played: among the last to be forgotten)
     if info.duration and info.duration > 0 then c.duration = info.duration end
-    if info.date then c.date = info.date end
+    if info.date then c.date, c.exact = info.date, true end
     if info.channel and not c.channel then c.channel = info.channel end
 end
 
