@@ -2390,6 +2390,208 @@ end
         open(PL .. "1")
         check("listing: future one dropped, fresh ones kept", #kruns == n and ok.listings[PL] == nil)
     end
+    do
+        -- new videos of playlists and channels (D99): times in YouTube's feeds
+        local Browser = require "dvp.browser"
+        eq("iso time", ON.iso_time("2026-12-02T22:16:05+00:00"), 1796249765)
+        eq("iso time: Z", ON.iso_time("2026-12-02T22:16:05Z"), 1796249765)
+        eq("iso time: offset", ON.iso_time("2026-12-02T19:16:05-03:00"), 1796249765)
+        eq("iso time: half-hour offset", ON.iso_time("2024-03-01T00:00:00+05:30"), 1709231400)
+        eq("iso time: 1970", ON.iso_time("1970-01-01T00:00:00+00:00"), 0)
+        eq("iso time: leap day", ON.iso_time("2000-02-29T12:00:00+00:00"), 951825600)
+        eq("iso time: 2100", ON.iso_time("2100-12-31T23:59:59+00:00"), 4133980799)
+        eq("iso time: fraction", ON.iso_time("2026-12-02T22:16:05.250Z"), 1796249765)
+        check("iso time: not one", ON.iso_time("2026-13-02T22:16:05Z") == nil and ON.iso_time("2026-12-02") == nil
+            and ON.iso_time("2026-12-02T22:16:05") == nil and ON.iso_time(nil) == nil
+            and ON.iso_time("2026-12-02T22:16:05+0x:00") == nil and ON.iso_time("2026-12-02T24:00:00Z") == nil)
+        -- a feed's videos, in its order
+        local function feed_xml(items)
+            local parts = {'<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom">'
+                .. "<published>2020-01-01T00:00:00+00:00</published>"}
+            for _, it in ipairs(items) do
+                parts[#parts + 1] = "<entry><id>yt:video:" .. it[1] .. "</id><yt:videoId>" .. it[1]
+                    .. "</yt:videoId><title>T</title><published>" .. it[2]
+                    .. "</published><updated>2027-01-01T00:00:00+00:00</updated></entry>"
+            end
+            return table.concat(parts) .. "</feed>"
+        end
+        local A, B, C, D = "aaaaaaaaaaa", "bbbbbbbbbbb", "ccccccccccc", "ddddddddddd"
+        local fp = ON.parse_feed(feed_xml({{A, "2026-12-02T22:16:05+00:00"}, {B, "soon"}, {"not an id", "2026-12-01T00:00:00Z"},
+                                           {A, "2026-12-01T00:00:00Z"}}))
+        check("feed parsed", fp and #fp == 2 and fp[1].id == A and fp[1].date == 1796249765 and fp[2].id == B
+            and fp[2].date == nil)
+        check("feed: not one", ON.parse_feed("<html>404</html>") == nil and ON.parse_feed(nil) == nil
+            and #ON.parse_feed("<feed></feed>") == 0)
+        local many = {}
+        for i = 1, 60 do many[i] = {string.format("v%010d", i), "2026-12-01T00:00:00Z"} end
+        eq("feed: at most 50 read", #ON.parse_feed(feed_xml(many)), 50)
+        -- which feed a playlist or channel has
+        eq("feed of a playlist", ON.feed_query("https://www.youtube.com/playlist?list=PLabc_-1"), "playlist_id=PLabc_-1")
+        eq("feed of a playlist, other link", ON.feed_query("https://m.youtube.com/playlist?si=x&list=PLabc"),
+           "playlist_id=PLabc")
+        eq("feed of a channel by id", ON.feed_query("https://www.youtube.com/channel/UCabcdef"), "playlist_id=UULFabcdef")
+        eq("feed of shorts", ON.feed_query("https://www.youtube.com/channel/UCabcdef/shorts"), "playlist_id=UUSHabcdef")
+        eq("feed of streams", ON.feed_query("https://www.youtube.com/channel/UCabcdef/streams"), "playlist_id=UULVabcdef")
+        eq("feed: a channel's playlists", ON.feed_query("https://www.youtube.com/channel/UCabcdef/playlists"), nil)
+        eq("feed: a channel by name, id unknown", ON.feed_query("https://www.youtube.com/@Some"), nil)
+        eq("feed: a channel by name, id known", ON.feed_query("https://www.youtube.com/@Some/videos", "UCxyz"),
+           "playlist_id=UULFxyz")
+        eq("feed: not a channel id", ON.feed_query("https://www.youtube.com/@Some", "PLxyz"), nil)
+        check("feed: private lists and mixes", ON.feed_query("https://www.youtube.com/playlist?list=WL") == nil
+            and ON.feed_query("https://www.youtube.com/playlist?list=LL") == nil
+            and ON.feed_query("https://www.youtube.com/playlist?list=RDabc") == nil)
+        check("feed: not YouTube, a video", ON.feed_query("https://example.org/playlist?list=PLx") == nil
+            and ON.feed_query("https://www.youtube.com/watch?v=aaaaaaaaaaa&list=PLx") == nil)
+        -- what a row says
+        local now = 1796249765
+        local c, more, newest = ON.feed_news(nil, now)
+        check("news: no record", c == 0 and not more and newest == nil)
+        local feed = {{id = "n1", date = now - 3600}, {id = "o1", date = now - 7200}, {id = "o2", date = now - 86400}}
+        c, more, newest = ON.feed_news({feed = feed}, now)
+        check("news: never opened, the date only", c == 0 and not more and newest == now - 3600)
+        c, more, newest = ON.feed_news({feed = feed, seen = {"o1", "o2"}, newest = now - 7200}, now)
+        check("news: one new", c == 1 and not more and newest == now - 3600)
+        eq("news: all seen", ON.feed_news({feed = feed, seen = {"n1", "o1", "o2"}}, now), 0)
+        c, more, newest = ON.feed_news({feed = {{id = "old", date = now - 900 * 86400}, {id = "o1", date = now - 7200}},
+                                        seen = {"o1"}, newest = now - 7200}, now)
+        check("news: an old video added to a playlist", c == 1 and newest == now - 7200)
+        c, more, newest = ON.feed_news({feed = {{id = "o1", date = now - 900 * 86400}}, seen = {"o1"},
+                                        newest = now - 86400}, now)
+        check("news: a long playlist's first videos, the listing's date", c == 0 and newest == now - 86400)
+        local full = {}
+        for i = 1, ON.FEED_SIZE do full[i] = {id = "f" .. i, date = now - i * 60} end
+        c, more = ON.feed_news({feed = full, seen = {"x"}}, now)
+        check("news: a full feed, all new", c == ON.FEED_SIZE and more)
+        c, more = ON.feed_news({feed = full, seen = {"f15"}}, now)
+        check("news: a full feed, one seen", c == ON.FEED_SIZE - 1 and not more)
+        c, more, newest = ON.feed_news({feed = {{id = "p", date = now + 86400}, {id = "o", date = now - 60}},
+                                        seen = {"o"}, newest = now + 86400}, now)
+        check("news: a premiere to come counts, its date doesn't", c == 1 and newest == now - 60)
+        c, more, newest = ON.feed_news({feed = "junk", seen = "junk", newest = "x"}, now)
+        check("news: junk record", c == 0 and not more and newest == nil)
+        -- a list of playlists and channels: their feeds, four at a time
+        local of = ON.new(nil, {resume = Resume.new(nil), cfg = cfgo})
+        of.clock = function() return now end
+        local runs, feeds, redraws = {}, {}, 0
+        function of.ytdlp(_, args, _, cb) runs[#runs + 1] = {args = args, cb = cb} end
+        function of.feed_request(_, query, cb) feeds[#feeds + 1] = {query = query, cb = cb} end
+        of.on_titles = function() redraws = redraws + 1 end
+        local CH = "https://www.youtube.com/channel/UCchan"
+        local NAMED = "https://www.youtube.com/@Named"
+        local TAB = "https://www.youtube.com/channel/UCchan/playlists"
+        local links = {CH, NAMED, TAB}
+        for i = 1, 6 do links[#links + 1] = "https://www.youtube.com/playlist?list=PL" .. i end
+        local fe = {}
+        for i, u in ipairs(links) do fe[i] = of:entry_for({url = u, key = u, folder = true}, "/v/L.m3u", "L", i) end
+        fe[#fe + 1] = of:entry_for({url = "https://www.youtube.com/watch?v=" .. A, key = "https://www.youtube.com/watch?v=" .. A},
+                                   "/v/L.m3u", "L", #fe + 1)
+        of:check_feeds(fe)
+        check("feeds: four at a time", #feeds == 4 and feeds[1].query == "playlist_id=UULFchan"
+            and feeds[2].query == "playlist_id=PL1")
+        feeds[1].cb(200, feed_xml({{A, "2026-12-02T21:16:05+00:00"}, {B, "2026-12-01T22:16:05+00:00"}}))
+        check("feeds: a channel never opened shows its newest date", fe[1].date == now - 3600 and fe[1].news == nil
+            and #feeds == 5 and Browser.list_meta(fe[1].news, fe[1].more_news, fe[1].date, now) == "1 hour ago")
+        feeds[2].cb(404, "<html>Not found</html>")
+        check("feeds: none for a private playlist, the row as it was", fe[4].date == nil and #feeds == 6
+            and of.data.feeds[links[4]] == nil)
+        of:stop_titles()
+        for i = 3, 6 do feeds[i].cb(nil, "Network error") end
+        check("feeds: none asked once the list is left, rows redrawn", #feeds == 6 and redraws >= 1)
+        of:check_feeds(fe)
+        check("feeds: the rest when it is shown again", #feeds == 7 and feeds[7].query == "playlist_id=PL6")
+        feeds[7].cb(200, feed_xml({}))
+        of:forget_listings()
+        of:check_feeds(fe)
+        eq("feeds: Reload library asks again", #feeds, 11)
+        for i = 8, 11 do feeds[i].cb(nil, "Network error") end
+        local cfg_off = config.from_text("[online]\ncheck_new_videos = no\n")
+        local off = ON.new(nil, {resume = Resume.new(nil), cfg = cfg_off})
+        local asked_off = 0
+        function off.feed_request() asked_off = asked_off + 1 end
+        off:check_feeds(fe)
+        eq("feeds: check_new_videos = no", asked_off, 0)
+        -- opening a channel: its videos are seen, its kept listing goes when YouTube has a new one
+        local function listing_json(ids, extra)
+            local parts = {}
+            for i, id in ipairs(ids) do
+                parts[i] = string.format('{"url":"https://www.youtube.com/watch?v=%s","title":"V%d","timestamp":%d}',
+                                         id, i, now - 86400 * i)
+            end
+            return '{"title":"Chan",' .. (extra or "") .. '"entries":[' .. table.concat(parts, ",") .. "]}"
+        end
+        local got
+        of:list({key = CH, kind = "playlist"}, function(e) got = e end)
+        runs[#runs].cb({status = 0, stdout = listing_json({A, B, C})})
+        local rec = of.data.feeds[CH]
+        check("opened: its videos seen, its newest date", got and #got == 3 and rec.seen and #rec.seen == 3
+            and rec.seen[1] == A and rec.newest == now - 3600 and rec.opened == now)
+        local ta = of.data.titles["https://www.youtube.com/watch?v=" .. A]
+        check("opened: the feed's exact dates, not the listing's", ta.date == now - 3600 and ta.exact
+            and got[1].date == now - 3600 and got[3].date == now - 3 * 86400)
+        of:feed_arrived(CH, ON.parse_feed(feed_xml({{A, "2026-12-01T20:16:05+00:00"}, {B, "2026-11-30T22:16:05+00:00"}})))
+        check("feed: exact dates of known videos", ta.exact and ta.date == now - 93600 and of.listings[CH] ~= nil)
+        local fc = of:entry_for({url = CH, key = CH, folder = true}, "/v/L.m3u", "L", 1)
+        check("opened: nothing new", fc.news == nil and fc.date == now - 3600)
+        of:feed_arrived(CH, ON.parse_feed(feed_xml({{D, "2026-12-02T21:16:05+00:00"}, {A, "2026-12-01T22:16:05+00:00"}})))
+        fc = of:entry_for({url = CH, key = CH, folder = true}, "/v/L.m3u", "L", 1)
+        check("feed: a new video", fc.news == 1 and not fc.more_news and fc.date == now - 3600
+            and Browser.list_meta(fc.news, fc.more_news, fc.date, now) == "1 new · 1 hour ago")
+        check("feed: the kept listing without it goes", of.listings[CH] == nil)
+        now = now + 60
+        of:list({key = CH, kind = "playlist"}, function(e) got = e end)
+        runs[#runs].cb({status = 0, stdout = listing_json({D, A, B, C})})
+        fc = of:entry_for({url = CH, key = CH, folder = true}, "/v/L.m3u", "L", 1)
+        check("opened again: no longer new", fc.news == nil and #rec.seen == 4 and fc.date == now - 3660)
+        check("opened again: the newest from the feed", rec.newest == now - 3660 and got[1].date == now - 3660
+            and got[2].date == now - 86460)
+        -- a feed newer than a kept listing: its videos aren't seen yet
+        rec.feed, rec.checked = {{id = "eeeeeeeeeee", date = now}}, now + 10
+        now = now + 20
+        of:list({key = CH, kind = "playlist"}, function(e) got = e end)
+        local seen_e = false
+        for _, id in ipairs(rec.seen) do seen_e = seen_e or id == "eeeeeeeeeee" end
+        check("opened from the kept listing: a newer feed's video not seen", got and #got == 4 and not seen_e)
+        rec.checked = now - 30
+        of:list({key = CH, kind = "playlist"}, function(e) got = e end)
+        seen_e = false
+        for _, id in ipairs(rec.seen) do seen_e = seen_e or id == "eeeeeeeeeee" end
+        check("opened from the kept listing: an older feed's videos seen", seen_e)
+        -- quiet listings ("Recently played", folder marks) don't open a list
+        local opened_at = rec.opened
+        now = now + 60
+        of:list({key = CH, kind = "playlist"}, function() end, true)
+        eq("quiet: not opened", rec.opened, opened_at)
+        -- a channel known by name: its listing gives its id, then its feed
+        of:list({key = NAMED, kind = "playlist"}, function(e) got = e end)
+        runs[#runs].cb({status = 0, stdout = listing_json({A}, '"channel_id":"UCnamed",')})
+        eq("named channel: its id kept", of.data.feeds[NAMED].channel, "UCnamed")
+        local n0 = #feeds
+        of:check_feeds({fe[2]})
+        check("named channel: its feed", #feeds == n0 + 1 and feeds[#feeds].query == "playlist_id=UULFnamed")
+        feeds[#feeds].cb(nil, "Network error")
+        of:list({key = TAB, kind = "playlist"}, function(e) got = e end)
+        runs[#runs].cb({status = 0, stdout = listing_json({A}, '"channel_id":"UCchan",')})
+        eq("a channel's playlists tab: no id kept", of.data.feeds[TAB].channel, nil)
+        -- kept in online.json, the least recently used dropped first
+        local fdir = os.tmpname()
+        os.remove(fdir)
+        util.mkdir_p(fdir)
+        local os1 = ON.new(fdir, {resume = Resume.new(nil), cfg = cfgo})
+        os1.clock = function() return now end
+        os1:feed_arrived(CH, ON.parse_feed(feed_xml({{A, "2026-12-01T22:16:05+00:00"}})))
+        os1.data.feeds[CH].seen = {B}
+        for i = 1, 500 do os1.data.feeds["https://www.youtube.com/playlist?list=PLx" .. i] = {t = i} end
+        os1:save()
+        local os2 = ON.new(fdir, {resume = Resume.new(nil), cfg = cfgo})
+        local nfeeds = 0
+        for _ in pairs(os2.data.feeds) do nfeeds = nfeeds + 1 end
+        local fr = os2.data.feeds[CH]
+        check("feeds saved", fr and fr.feed[1].id == A and fr.seen[1] == B and fr.checked == now)
+        check("feeds pruned: the oldest", nfeeds == 500 and os2.data.feeds["https://www.youtube.com/playlist?list=PLx1"] == nil
+            and os2.data.feeds["https://www.youtube.com/playlist?list=PLx2"] ~= nil)
+        for _, n in ipairs(util.readdir(fdir, "files") or {}) do os.remove(fdir .. "/" .. n) end
+        os.remove(fdir)
+    end
     for _, n in ipairs(util.readdir(dir, "files") or {}) do os.remove(dir .. "/" .. n) end
     os.remove(dir)
 end)()
@@ -2414,6 +2616,11 @@ do
     eq("row meta: length over an hour", Browser.row_meta(3725, nil, now), "1:02:05")
     eq("row meta: nothing known", Browser.row_meta(nil, nil, now), nil)
     eq("row meta: zero length", Browser.row_meta(0, nil, now), nil)
+    eq("list meta: new and date (D99)", Browser.list_meta(3, false, now - 7200, now), "3 new · 2 hours ago")
+    eq("list meta: a full feed, all new", Browser.list_meta(15, true, now - 3600, now), "15+ new · 1 hour ago")
+    eq("list meta: the date only", Browser.list_meta(nil, nil, now - 2 * 86400, now), "2 days ago")
+    eq("list meta: new, no date", Browser.list_meta(1, false, nil, now), "1 new")
+    eq("list meta: nothing known", Browser.list_meta(nil, nil, nil, now), nil)
     eq("entry length: the item's own first", Browser.entry_seconds({server = {duration = 61000}}, {duration = 60}), 61)
     eq("entry length: progress record", Browser.entry_seconds({path = "/v/a.mkv"}, {duration = 60}), 60)
     eq("entry length: server item (ms)", Browser.entry_seconds({server = {duration = 90000}}, {}), 90)

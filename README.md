@@ -61,7 +61,8 @@ library artwork).
   kept on the device.
 - **Online videos**: lists of links (a `.m3u` file in a library folder)
   with YouTube videos, playlists and channels (with each video's channel,
-  length and date), other sites' videos or video files, played with
+  length and date, and a dot on playlists and channels with new videos),
+  other sites' videos or video files, played with
   yt-dlp in HDR and surround when the video has them, and downloadable
   for offline viewing
   ([guide](docs/INSTALL.md#online-videos)).

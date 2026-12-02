@@ -723,13 +723,22 @@ answer: title, channel, duration, date, live, size, format ids, playlist),
 `info_date(j)` (timestamp, else a valid upload date at noon), `label_entries(entries)`
 ("[Channel] Title" only when the videos come from more than one channel,
 D95),
-`download_args(url, formats, dir, langs)`.
+`download_args(url, formats, dir, langs)`. New videos (D99):
+`iso_time(s)` (an ISO 8601 time with its offset → seconds since 1970),
+`parse_feed(xml)` (a YouTube feed → `{{id, date}…}` in its order, at most
+50; nil if not a feed), `feed_query(url, channel_id)`
+(`playlist_id=…` for `FEED_BASE`: the playlist, or a channel tab's
+`UULF` / `UUSH` / `UULV`; nil for a playlists tab, WL, LL, mixes, and a
+channel by name without its id), `feed_news(rec, now)` → count, more
+(a full feed of `FEED_SIZE`, all new), newest date.
 
 Instance: `new(data_dir, {resume, cfg, config_dir, device})` loads
 `online.json` (`titles`; `lists`: the list or playlist each played video
 was played from, kept while resume.json has the video; `folders`: other
-sites' links yt-dlp was asked about, true for a playlist) and deletes
-cookies copies a crash left; `save()` keeps the 3000 most recent titles.
+sites' links yt-dlp was asked about, true for a playlist; `feeds`: per
+playlist or channel, D99) and deletes cookies copies a crash left;
+`save()` keeps the 3000 most recent titles and the 500 lists' feeds used
+most recently.
 `cookies(purpose)` (a private copy of `[online] cookies_file` with a name
 of its own, or nil), `drop_copy(copy)`, `shutdown()` (deletes the copies
 of runs still going), `ytdlp(args, purpose, cb)` (runs yt-dlp with the
@@ -760,7 +769,20 @@ longer fresh first), `forget_listings()`
 for YouTube videos, four at a time, yt-dlp batches of 15 for the rest,
 two at a time, which also mark playlists: `became_folder`; redrawn as
 titles arrive),
-`stop_titles()` (the list was left: browser's `cancel_listing`),
+`stop_titles()` (the list was left: browser's `cancel_listing`; stops
+the feed checks too),
+new videos (D99): `feed_record(url)` (`seen`, `newest`, `opened`,
+`feed`, `checked`, `channel`, `t`), `feed_fields(e)` (a folder entry's
+`news`, `more_news`, `date`; `entry_for` sets them), `opened(url,
+listing, entries)` (a non-quiet listing shown: its first 40 videos seen,
+and the last feed's unless newer than the listing; its newest date),
+`feed_dates(url)` (known videos take the feed's exact dates, before a
+listing's entries are made), `feed_arrived(url, feed)` (kept; drops a
+kept listing lacking one of its videos), `feed_request(query, cb)`,
+`check_feeds(entries)` (the playlists and channels among a shown list's
+entries: four at a time, each once per `LISTING_KEEP` through
+`feeds_asked`, which `forget_listings` clears; not without `[online]
+check_new_videos`),
 `learned(key, title, channel, entries)` (keeps a known length and date),
 `learned_meta(key, info)` (length, date and channel from a yt-dlp answer,
 D95; its date is `exact`), `listed(link)` (a playlist listing's video,
@@ -1106,7 +1128,9 @@ State: `stack` of locations `{path, label, is_root?}`, `entries`,
   folder / server / SD card / drive / video, label, status: chevron / ✓ / progress
   bar + time; a video's date and length, `row_meta(seconds, date, now)`
   from pure `entry_seconds(e, state)` (the item's own length first, D95),
-  unless a progress bar shows), scrollbar, empty states, footer hints that depend on the
+  unless a progress bar shows; a playlist's or channel's new videos and
+  newest date, pure `list_meta(news, more, date, now)`, after a dot when
+  there are new ones, D99), scrollbar, empty states, footer hints that depend on the
   selected entry. The selected label scrolls when cut (`self.marquee`,
   D32; not while a menu is open over the library).
 

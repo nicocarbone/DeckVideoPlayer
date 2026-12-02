@@ -231,7 +231,7 @@ gamescope; with VRR enabled, gamescope follows mpv's frame pacing, so a
 | `$XDG_DATA_HOME/deckvideoplayer/plex.json` | Plex sign-in: client id, account token, servers and their addresses (mode 600) | `dvp/plex.lua` |
 | `$XDG_DATA_HOME/deckvideoplayer/jellyfin.json` | Jellyfin: device id, servers (address, user) and their device tokens (mode 600) | `dvp/jellyfin.lua` |
 | `$XDG_DATA_HOME/deckvideoplayer/dlna.json` | DLNA servers added (name, description address; nothing secret) | `dvp/dlna.lua` |
-| `$XDG_DATA_HOME/deckvideoplayer/online.json` | Titles of online links, the list or playlist each played video was played from, other sites' links yt-dlp was asked about (playlist or not) (D84, D85) | `dvp/online.lua` |
+| `$XDG_DATA_HOME/deckvideoplayer/online.json` | Titles of online links, the list or playlist each played video was played from, other sites' links yt-dlp was asked about (playlist or not) (D84, D85), and per YouTube playlist or channel the videos seen when it was last opened and its last feed (D99) | `dvp/online.lua` |
 | `$XDG_DATA_HOME/deckvideoplayer/online-cookies-<purpose>-<instance>-<n>.txt` | A private copy (600) of `[online] cookies_file` while one yt-dlp run uses it; deleted when it ends, at quit, or at the next start after a crash (D85) | `dvp/online.lua` |
 | `~/.config/deckvideoplayer/cookies.txt` | Optional: cookies exported from a browser signed in to YouTube (`[online] cookies_file`); only read | user |
 | `$XDG_DATA_HOME/deckvideoplayer/subtitles/<moviehash>/<release>.<lang>.srt` | Subtitles downloaded from OpenSubtitles, one folder per video (keyed by the video's hash, so moves/renames keep them) | `dvp/subdownload.lua` |

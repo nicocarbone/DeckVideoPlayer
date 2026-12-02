@@ -39,6 +39,15 @@
 -- are kept with the titles, and a played video adds its own. The browser
 -- shows the length and date on the right; the channel goes in front of
 -- the title ("[Channel] Title") only in lists that mix channels.
+--
+-- New videos (D99): a playlist's or channel's row says when its newest
+-- video was published, and "3 new" (with a dot) when YouTube has videos
+-- it didn't have the last time it was opened. YouTube's public feed of the
+-- list (15 videos, no yt-dlp, no cookies) is asked for when the list
+-- holding the row is shown, a few at a time and once per LISTING_KEEP
+-- seconds each; the ids seen when a list was opened, its last feed and a
+-- channel's id stay in online.json ("feeds"). [online] check_new_videos
+-- turns the asking off; the rows then show what was known.
 
 local utils = require "mp.utils"
 local msg = require "mp.msg"
@@ -75,6 +84,13 @@ local LISTINGS_MAX = 20        -- playlists whose listing is kept (D91)
 local READ_WAIT = 10           -- seconds a list file may take to read
 local RESOLVE_WAIT = 15        -- seconds "Recently played" waits for a list
 local TITLES_SHOW = 0.5        -- seconds between redraws while titles arrive
+local FEED_JOBS = 4            -- feed requests at a time (D99)
+M.FEED_SIZE = 15               -- videos in a YouTube feed
+local FEED_READ = 50           -- videos read of a feed, at most
+local SEEN_MAX = 40            -- videos of a list kept as seen when it opens
+local FEEDS_MAX = 500          -- lists whose feed and seen videos are kept
+local FEED_BYTES = 1024 * 1024 -- a feed's size, at most (YouTube's: ~30 KB)
+M.FEED_BASE = "https://www.youtube.com/feeds/videos.xml?"
 local COOKIES_GLOB = "^online%-cookies%-.*%.txt"   -- copies (and their .tmp)
 
 ---------------------------------------------------------------------------
@@ -538,7 +554,10 @@ end
 function M.playlist_links(j, url)
     local title = type(j.title) == "string" and util.trim(j.title) or ""
     local listing = {title = title ~= "" and title or nil,
-                     channel = channel_of(j), links = {}}
+                     channel = channel_of(j), links = {},
+                     -- (A YouTube channel's id: its feed's address, D99.)
+                     channel_id = type(j.channel_id) == "string" and j.channel_id:match("^UC[%w_%-]+$")
+                         and j.channel_id or nil}
     listing.name = listing.title or M.fallback_label(url)
     local seen = {}
     for _, e in ipairs(type(j.entries) == "table" and j.entries or {}) do
@@ -589,6 +608,98 @@ function M.listing_fresh(kept, now)
         and now >= kept.t and now - kept.t < M.LISTING_KEEP
 end
 
+-- Pure: seconds since 1970 of an ISO 8601 time with its offset, as
+-- YouTube's feeds give them ("2026-12-02T22:16:05+00:00", or "…Z"), or nil.
+-- (os.time would read it as local time.)
+function M.iso_time(s)
+    local y, mo, d, h, mi, sec, rest = tostring(s or ""):match(
+        "^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d):(%d%d)%.?%d*(.*)$")
+    y, mo, d, h, mi, sec = tonumber(y), tonumber(mo), tonumber(d), tonumber(h), tonumber(mi), tonumber(sec)
+    if not y or y < 1970 or mo < 1 or mo > 12 or d < 1 or d > 31 or h > 23 or mi > 59 or sec > 60 then
+        return nil
+    end
+    local offset = 0
+    if rest ~= "Z" then
+        local sign, oh, om = rest:match("^([+-])(%d%d):?(%d%d)$")
+        if not sign then return nil end
+        offset = (tonumber(oh) * 60 + tonumber(om)) * 60 * (sign == "-" and -1 or 1)
+    end
+    -- Days since 1970-01-01 (the civil calendar, March-based years).
+    local yy = mo <= 2 and y - 1 or y
+    local era = math.floor(yy / 400)
+    local yoe = yy - era * 400
+    local doy = math.floor((153 * ((mo + 9) % 12) + 2) / 5) + d - 1
+    local days = era * 146097 + yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy - 719468
+    return days * 86400 + h * 3600 + mi * 60 + sec - offset
+end
+
+-- Pure: the videos of a YouTube feed (its XML) in the feed's order (a
+-- channel's newest first, a playlist's own order): {{id =, date =}, …},
+-- at most FEED_READ; nil if the text isn't a feed.
+function M.parse_feed(xml)
+    if type(xml) ~= "string" or not xml:find("<feed", 1, true) then return nil end
+    local out, have = {}, {}
+    for entry in xml:gmatch("<entry>(.-)</entry>") do
+        local id = video_id(entry:match("<yt:videoId>%s*([^<]-)%s*</yt:videoId>"))
+        if id and not have[id] then
+            have[id] = true
+            out[#out + 1] = {id = id, date = M.iso_time(entry:match("<published>%s*([^<]-)%s*</published>"))}
+            if #out >= FEED_READ then break end
+        end
+    end
+    return out
+end
+
+local FEED_TABS = {videos = "UULF", shorts = "UUSH", streams = "UULV"}
+
+-- Pure: the query of YouTube's feed of a playlist or a channel's videos,
+-- shorts or streams ("playlist_id=…", for M.FEED_BASE), or nil: none for a
+-- channel's playlists tab, Watch later, Liked videos or a mix, nor for a
+-- channel known by name until its id (`channel_id`, "UC…") is known: its
+-- listing gives it (D99).
+function M.feed_query(url, channel_id)
+    local folder = M.youtube_folder(url)
+    if not folder then return nil end
+    local list = folder:match("^https://www%.youtube%.com/playlist%?list=([%w_%-]+)$")
+    if list then
+        if list == "WL" or list == "LL" or list == "LM" or list:match("^RD") then return nil end
+        return "playlist_id=" .. list
+    end
+    local base, tab = folder:match("^https://www%.youtube%.com(/.+)/(%a+)$")
+    local prefix = tab and FEED_TABS[tab]
+    if not prefix then return nil end
+    local id = base:match("^/channel/(UC[%w_%-]+)$") or channel_id
+    if type(id) ~= "string" or not id:match("^UC[%w_%-]+$") then return nil end
+    return "playlist_id=" .. prefix .. id:sub(3)
+end
+
+-- Pure: what a list's row says about new videos (D99), from its record
+-- (online.json "feeds"): how many videos of its last feed weren't in the
+-- list when it was last opened (none if it never was), whether there may
+-- be more (a full feed, all new), and the date of the newest video known
+-- (the feed's, or the listing's when it was opened; none to come).
+function M.feed_news(rec, now)
+    if type(rec) ~= "table" then return 0, false, nil end
+    local soon = (tonumber(now) or 0) + 3600
+    local newest = tonumber(rec.newest)
+    if newest and newest > soon then newest = nil end
+    local seen
+    if type(rec.seen) == "table" then
+        seen = {}
+        for _, id in ipairs(rec.seen) do seen[id] = true end
+    end
+    local feed = type(rec.feed) == "table" and rec.feed or {}
+    local count = 0
+    for _, v in ipairs(feed) do
+        if type(v) == "table" then
+            local d = tonumber(v.date)
+            if d and d <= soon and (not newest or d > newest) then newest = d end
+            if seen and type(v.id) == "string" and not seen[v.id] then count = count + 1 end
+        end
+    end
+    return count, count > 0 and count >= #feed and #feed >= M.FEED_SIZE, newest
+end
+
 ---------------------------------------------------------------------------
 -- Instance
 ---------------------------------------------------------------------------
@@ -614,7 +725,10 @@ function M.new(data_dir, opts)
                  lists = util.plain_table(data.lists),
                  -- Other sites' links yt-dlp was asked about: true for a
                  -- playlist, false for a video.
-                 folders = util.plain_table(data.folders)}
+                 folders = util.plain_table(data.folders),
+                 -- Playlists and channels: the videos seen when last
+                 -- opened, the last feed, a channel's id (D99).
+                 feeds = util.plain_table(data.feeds)}
     if self.resume then
         for key in pairs(self.data.lists) do
             if not self.resume:get("online:" .. key) then self.data.lists[key] = nil end
@@ -628,6 +742,8 @@ function M.new(data_dir, opts)
     end
     self.items = {}         -- path played for a link -> item
     self.listings = {}      -- playlist address -> its last listing (D91)
+    self.feeds_asked = {}   -- playlist address -> when its feed was asked for
+    self.feeds_run = 0      -- the feed checks going on (stop_titles ends them)
     self.clock = os.time    -- (tests set their own)
     self.no_title = {}      -- links whose title was asked for (this session)
     self.titles_run = 0     -- the title search going on (stop_titles ends it)
@@ -671,6 +787,15 @@ function M:save()
             end
         end
         if n > CACHE_MAX then self.data.folders = {} end
+    end
+    -- Lists' new videos: those used least recently go.
+    local lists = {}
+    for key, rec in pairs(self.data.feeds) do
+        lists[#lists + 1] = {key = key, t = type(rec) == "table" and tonumber(rec.t) or 0}
+    end
+    if #lists > FEEDS_MAX then
+        table.sort(lists, function(a, b) return a.t > b.t end)
+        for i = FEEDS_MAX + 1, #lists do self.data.feeds[lists[i].key] = nil end
     end
     local ok, err = util.write_file_atomic(self.file, utils.format_json(self.data))
     if not ok then msg.warn("online: could not save " .. self.file .. ": " .. tostring(err)) end
@@ -812,9 +937,9 @@ function M:entry_for(link, list_path, list_name, pos)
     local cached = type(self.data.titles[key]) == "table" and self.data.titles[key] or {}
     local label = title or M.fallback_label(link.url, self.clean_names)
     if link.folder or self.data.folders[key] then
-        return {label = label, name = label, is_dir = true, list = true, path = key, pos = pos,
+        return self:feed_fields({label = label, name = label, is_dir = true, list = true, path = key, pos = pos,
                 server = {backend = M.ID, machine = M.MACHINE, key = key, kind = "playlist", url = link.url,
-                          title = label, untitled = title == nil or nil, parent = list_path}}
+                          title = label, untitled = title == nil or nil, parent = list_path}})
     end
     local duration = link.duration or tonumber(cached.duration)
     local item = {backend = M.ID, machine = M.MACHINE, key = key, rating_key = key, kind = "online",
@@ -893,7 +1018,10 @@ function M:list(loc, cb, quiet)
             entries.skipped = skipped
         end
         cb(entries)
-        if not quiet then self:fetch_titles(entries) end
+        if not quiet then
+            self:fetch_titles(entries)
+            self:check_feeds(entries)
+        end
     end)
 end
 
@@ -904,13 +1032,22 @@ end
 -- so progress, watched marks and downloads are always current.
 function M:list_playlist(loc, cb, quiet)
     local url = loc.key
-    local function show(listing)
+    local function show(listing, learnt)
+        -- (Exact dates from its feed, not "2 weeks ago": D99.)
+        self:feed_dates(url)
         local entries = {}
         for _, link in ipairs(listing.links) do
             entries[#entries + 1] = self:entry_for(link, url, listing.name, #entries + 1)
         end
+        -- (Opened by the user: its videos are no longer new, D99.)
+        if not quiet then self:opened(url, listing, entries) end
+        if learnt or not quiet then self:save() end
         cb(M.label_entries(entries))
-        if not quiet then self:fetch_titles(entries) end
+        if not quiet then
+            self:fetch_titles(entries)
+            -- (A channel's playlists tab: playlists in it.)
+            self:check_feeds(entries)
+        end
     end
     local kept = self:kept_listing(url)
     if kept then return show(kept) end
@@ -927,9 +1064,12 @@ function M:list_playlist(loc, cb, quiet)
         for _, link in ipairs(listing.links) do
             if link.title and not link.folder then self:listed(link) end
         end
-        self:save()
+        -- (A channel known by name: its id gives its feed, D99.)
+        if listing.channel_id and not M.feed_query(url) and M.feed_query(url, listing.channel_id) then
+            self:feed_record(url).channel = listing.channel_id
+        end
         self:keep_listing(url, listing)
-        show(listing)
+        show(listing, true)
     end)
 end
 
@@ -962,9 +1102,179 @@ function M:keep_listing(url, listing)
     if n > LISTINGS_MAX then self.listings[oldest] = nil end
 end
 
--- "Reload library": playlists are asked for again.
+-- "Reload library": playlists, and their feeds (D99), are asked for again.
 function M:forget_listings()
     self.listings = {}
+    self.feeds_asked = {}
+end
+
+---------------------------------------------------------------------------
+-- New videos of playlists and channels (D99)
+---------------------------------------------------------------------------
+
+-- The record of list `url` in online.json ("feeds"), made if missing:
+-- seen (video ids when it was last opened), newest (its newest video's
+-- date then), feed ({{id, date}…} of its last feed), checked (when that
+-- arrived), channel (a channel's id), t (last used).
+function M:feed_record(url)
+    local rec = self.data.feeds[url]
+    if type(rec) ~= "table" then
+        rec = {}
+        self.data.feeds[url] = rec
+    end
+    return rec
+end
+
+-- Sets what folder entry `e` (a playlist or channel) shows about new
+-- videos: e.news (how many), e.more_news (maybe more), e.date (newest).
+function M:feed_fields(e)
+    local count, more, newest = M.feed_news(self.data.feeds[e.path], self.clock())
+    e.news = count > 0 and count or nil
+    e.more_news = more or nil
+    e.date = newest
+    return e
+end
+
+-- List `url` was opened (`listing` shown as `entries`): its first
+-- SEEN_MAX videos are seen, and also its last feed's unless that is newer
+-- than the listing (D91 keeps one for a while); its newest date is kept.
+function M:opened(url, listing, entries)
+    local rec = self:feed_record(url)
+    local now = self.clock()
+    local seen, have = {}, {}
+    local function add(id)
+        if id and not have[id] then
+            have[id] = true
+            seen[#seen + 1] = id
+        end
+    end
+    for _, link in ipairs(listing.links) do
+        if #seen >= SEEN_MAX then break end
+        if not link.folder then add(M.youtube_id(link.url)) end
+    end
+    local checked = tonumber(rec.checked)
+    if type(rec.feed) == "table" and checked and listing.t and checked <= listing.t then
+        for _, v in ipairs(rec.feed) do add(type(v) == "table" and video_id(v.id) or nil) end
+    end
+    local newest
+    for _, e in ipairs(entries) do
+        local d = not e.is_dir and tonumber(e.date)
+        if d and d <= now + 3600 and (not newest or d > newest) then newest = d end
+    end
+    rec.seen, rec.newest, rec.opened, rec.t = seen, newest, now, now
+end
+
+-- Videos of list `url` already known (titles) take their publishing
+-- date from its last feed: exact, where a listing only says "2 weeks ago".
+function M:feed_dates(url)
+    local rec = self.data.feeds[url]
+    if type(rec) ~= "table" or type(rec.feed) ~= "table" then return end
+    for _, v in ipairs(rec.feed) do
+        local id = type(v) == "table" and video_id(v.id)
+        local c = id and self.data.titles["https://www.youtube.com/watch?v=" .. id]
+        local date = id and tonumber(v.date)
+        if type(c) == "table" and date then c.date, c.exact = date, true end
+    end
+end
+
+-- The feed of list `url` arrived (`feed`: parse_feed): kept, with its
+-- dates for videos already known; a listing kept from earlier (D91) that
+-- lacks one of its videos is dropped, so opening the list shows them.
+function M:feed_arrived(url, feed)
+    local rec = self:feed_record(url)
+    local now = self.clock()
+    local list = {}
+    for i, v in ipairs(feed) do
+        if i > M.FEED_SIZE then break end
+        list[#list + 1] = {id = v.id, date = v.date}
+    end
+    rec.feed, rec.checked, rec.t = list, now, now
+    self:feed_dates(url)
+    local kept = self.listings[url]
+    if not kept then return end
+    local have = {}
+    for _, link in ipairs(kept.links) do
+        local id = M.youtube_id(link.url)
+        if id then have[id] = true end
+    end
+    for _, v in ipairs(list) do
+        if not have[v.id] then
+            self.listings[url] = nil
+            return
+        end
+    end
+end
+
+-- One feed request: cb(code, body). (Tests replace it.)
+function M:feed_request(query, cb)
+    http.request({url = M.FEED_BASE .. query, tag = "online", timeout = 15, max_size = FEED_BYTES}, cb)
+end
+
+-- New videos of the playlists and channels among `entries` (the list
+-- holding them is shown): their feeds, FEED_JOBS at a time, each at most
+-- once per LISTING_KEEP seconds ("Reload library" asks again), only while
+-- the list is shown (stop_titles), and not at all without
+-- [online] check_new_videos. Rows change as answers come; a feed that
+-- doesn't come (offline, a private playlist) leaves its row as it was.
+function M:check_feeds(entries)
+    self.feeds_run = self.feeds_run + 1
+    local run = self.feeds_run
+    local online = self.cfg and self.cfg.online
+    if not (online and online.check_new_videos) then return end
+    local now, todo = self.clock(), {}
+    for _, e in ipairs(entries) do
+        local item = e.server
+        if e.is_dir and item and item.backend == M.ID and item.kind == "playlist" then
+            local rec = self.data.feeds[item.key]
+            local query = M.feed_query(item.key, type(rec) == "table" and rec.channel or nil)
+            local asked = self.feeds_asked[item.key]
+            if query and not (asked and M.listing_fresh({t = asked}, now)) then
+                todo[#todo + 1] = {key = item.key, query = query}
+            end
+        end
+    end
+    local pending, redraw = 0, nil
+    local function show(key)
+        for _, e in ipairs(entries) do
+            if e.is_dir and e.path == key then self:feed_fields(e) end
+        end
+        if redraw or not self.on_titles then return end
+        redraw = mp.add_timeout(TITLES_SHOW, function()
+            redraw = nil
+            self.on_titles()
+        end)
+    end
+    local function done()
+        pending = pending - 1
+        if pending > 0 then return end
+        if redraw then
+            redraw:kill()
+            redraw = nil
+        end
+        self:save()
+        if self.on_titles then self.on_titles() end
+    end
+    local next_job = 0
+    local function ask()
+        next_job = next_job + 1
+        local job = todo[next_job]
+        if not job or run ~= self.feeds_run then return done() end
+        self.feeds_asked[job.key] = self.clock()
+        self:feed_request(job.query, function(code, body)
+            local feed = code == 200 and M.parse_feed(body) or nil
+            if feed then
+                self:feed_arrived(job.key, feed)
+                show(job.key)
+            else
+                msg.verbose("online: no feed for " .. job.key .. " (" .. tostring(code or body) .. ")")
+            end
+            ask()
+        end)
+    end
+    for _ = 1, math.min(FEED_JOBS, #todo) do
+        pending = pending + 1
+        ask()
+    end
 end
 
 -- A title arrived for `key`: kept, and shown on the entries that have it.
@@ -1136,6 +1446,7 @@ end
 -- for the next time it opens).
 function M:stop_titles()
     self.titles_run = self.titles_run + 1
+    self.feeds_run = self.feeds_run + 1   -- (and feeds, D99)
 end
 
 -- A video from "Recently played": with the rest of its list after it when

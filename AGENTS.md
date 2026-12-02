@@ -22,7 +22,7 @@ non-trivial.
 | Plex (sign-in, servers, browse, playback, progress) | `…/dvp/plex.lua`, Plex parts of `…/dvp/browser.lua` and `…/main.lua`, `tools/plex-dev-account.py` |
 | Jellyfin (discovery, Quick Connect, browse, playback, progress) | `…/dvp/jellyfin.lua`, `helper/dvp-discover.c`, Jellyfin parts of `…/dvp/browser.lua`, `tools/jellyfin-dev-account.py` (D55) |
 | DLNA servers (SSDP discovery, ContentDirectory browsing) | `…/dvp/dlna.lua`, `helper/dvp-discover.c` (`--ssdp`), DLNA menus in `…/dvp/browser.lua`, `tools/mock-dlna.py` (D66) |
-| Online videos (`.m3u` lists of links, yt-dlp, playlists, cookies) | `…/dvp/online.lua`, yt-dlp transfers in `…/dvp/downloads.lua`, `ytdl` lines in `mpv.conf`, `tools/mock-online.py`, `scripts/update-yt-dlp.py` (D84) |
+| Online videos (`.m3u` lists of links, yt-dlp, playlists, cookies, new videos from YouTube feeds, D99) | `…/dvp/online.lua`, yt-dlp transfers in `…/dvp/downloads.lua`, `ytdl` lines in `mpv.conf`, `tools/mock-online.py`, `scripts/update-yt-dlp.py` (D84) |
 | Plex / Jellyfin behind one interface | `…/dvp/servers.lua` (router used by browser, main, player, subtitles, video info) |
 | HTTP (curl) for all network features | `…/dvp/http.lua` |
 | Headphone surround | `…/dvp/surround.lua`, `app/share/deckvideoplayer/hrtf/` (made by `tools/equalize-hrtf.py`, D48) |

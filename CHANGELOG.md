@@ -5,6 +5,21 @@ text of its GitHub release (CI extracts it, see `docs/DEVELOPMENT.md` §7),
 so write it for people installing the app, and add one for every release.
 Design details behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
+## v0.10.2 (unreleased)
+
+### New
+
+- **New videos in YouTube playlists and channels:** in a list, each
+  playlist's or channel's row shows when its newest video was published,
+  and a dot with how many videos came since you last opened it
+  ("● 3 new · 2 hours ago"); opening it clears the dot. The app asks
+  YouTube with one small request per playlist or channel when the list is
+  shown, at most every 30 minutes (*Reload library* asks again), and a
+  playlist with new videos is fetched again when you open it, so they
+  show at once. A channel linked by name shows this after it has been
+  opened once. `check_new_videos = no` (`[online]` in `config.ini`) turns
+  the requests off.
+
 ## v0.10.1 (2026-12-02)
 
 ### Fixed

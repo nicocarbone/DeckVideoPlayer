@@ -3272,3 +3272,76 @@ part (the right stick) is noted as expected.
   trace deleted fails the run after 4 s, and one too slow for its
   `gamepad:2` after 7 s. The owner tried the test build (D97 and D98)
   on a Deck before v0.10.1.
+
+## D99. New videos in YouTube playlists and channels
+
+- **Asked for** (owner): some sign on a YouTube playlist or channel that
+  it has new videos, such as the date of its newest or a dot when videos
+  came since the list was last opened, without updating every list of a
+  folder at once (a yt-dlp listing is 1 to 2.5 s each on a desktop,
+  0.4 s of it yt-dlp starting, and more on a Deck, D91). Proposed and
+  accepted by the owner: "new since last opened" (not "unwatched": that
+  would light up every channel not watched fully), a count and the date,
+  checks when the list holding the rows is shown, and a setting to turn
+  them off.
+- **Where it comes from:** YouTube's public feed of each playlist or
+  channel (`https://www.youtube.com/feeds/videos.xml?playlist_id=…`):
+  one plain request through `dvp/http.lua` (curl), about 20 to 30 KB and
+  under a second, with the 15 newest videos of a channel (a playlist's
+  first 15, in its own order) and their exact publishing times. No yt-dlp
+  and no cookies. A channel's tab has a feed of its own: long videos
+  (`UULF` + the channel id without `UC`), shorts (`UUSH`) and streams
+  (`UULV`); for the channel used in the tests the long videos' feed
+  listed the same videos in the same order as yt-dlp's videos tab. A
+  feed needs the channel's id (`UC…`): in `/channel/…` links, else
+  learnt from the channel's first listing (`channel_id` of yt-dlp's
+  answer) and kept. No feed for a channel's playlists tab, Watch later,
+  Liked videos or a mix.
+- **What counts as new:** videos of the last feed that weren't in the
+  list when it was last opened, by id, not by date, so an old video added
+  to a playlist counts. Opening a list (its listing shown, not a quiet one
+  for *Recently played*, folder marks or downloads) keeps its first 40
+  videos as seen, plus its last feed's when that is older than the
+  listing shown (a listing kept from earlier, D91, may predate the feed).
+  A list never opened shows only the date. A full feed all new reads
+  "15+ new".
+- **Shown:** on the right of the row, as the dates of videos (D95): an
+  accent-coloured dot and "3 new · 2 hours ago", or "2 days ago" alone.
+  The date is the newest known: the feed's, or the listing's when the
+  list was opened (a long playlist in oldest-first order has its newest
+  videos past the feed's 15, so its row shows the listing's date and
+  never a dot). Videos of the feed already known take its exact date over
+  the listing's "2 weeks ago".
+- **Cost:** asked only when a list holding playlists or channels is shown
+  (a user action), four at a time, each at most once per 30 minutes (the
+  wall clock, like D91; *Reload library* asks again), stopped on leaving
+  the list (`stop_titles`). The rows change as answers come, redrawn at
+  most twice a second, nothing while idle. A feed that doesn't come
+  (offline, an error, a private or deleted playlist: YouTube answers 404)
+  leaves the row as it was. When a feed has a video the
+  listing kept from earlier lacks, that listing is dropped, so opening
+  the list shows it at once (D91 had no cheap way to see changes).
+  `[online] check_new_videos = no` turns the requests off; the rows still
+  show what was known when each list was last opened.
+- **Kept:** in `online.json` (`feeds`, per list: the seen ids, the newest
+  date at the last opening, the last feed's ids and dates, when it came,
+  a channel's id), the 500 lists used most recently.
+- **Limits:** YouTube doesn't promise these feeds (they have been there
+  for many years); if they stop, rows keep their last state and the
+  listing still works. A channel known by name shows nothing until it has
+  been opened once. Feeds of other sites aren't asked for; their
+  playlists show the date of their newest video from the last opening.
+- **Marking and downloading a list from its row** list it quietly, as
+  before (they don't open it).
+- **Tested:** unit tests (ISO times with offsets, feed parsing, which feed
+  a link has, the row's count and date, four requests at a time, none
+  after leaving, again after 30 minutes or *Reload library*, the setting
+  off, opening and its seen videos, the kept listing dropped, a channel's
+  id learnt, saving and pruning; 1286 Lua checks with the system mpv's
+  Lua 5.2, all passing under the Flatpak's LuaJIT too). In headless gamescope with real YouTube: a list
+  with a channel by name, one by id, two playlists, a channel's shorts,
+  a channel's playlists tab and Watch later showed the dates where a feed
+  exists; the named channel got its feed after being opened; with seen
+  videos removed from `online.json`, rows showed "2 new", "15+ new" and
+  "1 new" with the dot, and opening one cleared it. Screenshots at
+  1280×800 and 3840×2160.

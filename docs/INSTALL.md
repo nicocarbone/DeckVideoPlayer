@@ -406,6 +406,16 @@ What each kind of link does:
   new uploads appear. *Menu → Reload library* fetches it right away.
   `…/@name/shorts` or `…/@name/streams` lists those; `…/@name/playlists`
   lists the channel's playlists as folders.
+- **New videos:** a YouTube playlist's or channel's row says when its
+  newest video was published, and how many videos came since you last
+  opened it, with a dot: *● 3 new · 2 hours ago*. The app asks YouTube
+  when the list holding the row is shown (one small request per playlist
+  or channel, at most every 30 minutes; *Reload library* asks again),
+  and a playlist or channel with new videos is fetched again when you
+  open it. A channel linked by name (`…/@name`) shows this after you have
+  opened it once. A long playlist that adds videos at its end only shows
+  the date from your last visit. `check_new_videos = no` in `config.ini`
+  turns the requests off.
 - **Another site's playlist** becomes a folder once yt-dlp recognizes it.
 - **A link to a video file** (`.mp4`, `.mkv`, `.m3u8`…) plays directly.
 - Lines that aren't links are skipped; the list's header says how many.

@@ -1398,6 +1398,17 @@ function M.row_meta(seconds, date, now)
     return #parts > 0 and table.concat(parts, " · ") or nil
 end
 
+-- Pure: the text on the right of a playlist's or channel's row (D99):
+-- how many new videos it has, and when its newest was published:
+-- "3 new · 2 hours ago", "15+ new · 1 hour ago" (a full feed, all new),
+-- "2 days ago".
+function M.list_meta(news, more, date, now)
+    local parts = {}
+    if news and news > 0 then parts[1] = news .. (more and "+" or "") .. " new" end
+    parts[#parts + 1] = date and util.age_text(date, now) or nil
+    return #parts > 0 and table.concat(parts, " · ") or nil
+end
+
 -- One list row: icon, name, and progress / watched mark / length / chevron.
 function M:draw_row(a, e, x0, x1, y, sel)
     local t = ui.theme
@@ -1439,6 +1450,18 @@ function M:draw_row(a, e, x0, x1, y, sel)
         if e.state and e.state.watched then
             a:icon_check(rx - 40, cy, 24, {color = sel and t.text or t.good, inner = sel and t.accent or t.bg})
             status_w = 62
+        end
+        -- A playlist's or channel's new videos (D99): a dot, then the text.
+        local meta = e.list and M.list_meta(e.news, e.more_news, e.date, os.time())
+        if meta then
+            local mx = rx - status_w - 4
+            local new = e.news ~= nil
+            a:text(mx, cy, meta, {size = 18, align = 6, color = (sel or new) and t.text or t.subtext})
+            status_w = rx - mx + ui.text_width(meta, 18)
+            if new then
+                a:circle(rx - status_w - 14, cy, 6, {color = sel and t.text or t.accent})
+                status_w = status_w + 20
+            end
         end
     else
         local r = self:entry_state(e)

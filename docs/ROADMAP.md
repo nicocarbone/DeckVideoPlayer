@@ -268,6 +268,15 @@ the sixteenth audit, D98). Reproduced and checked in headless gamescope
 with a virtual controller replaying made-up stick and trigger traces;
 the owner tried the test build on a Deck.
 
+v0.10.2 (in progress), asked for by the owner: **new videos in YouTube
+playlists and channels** (D99). Each one's row shows the date of its
+newest video and "● 3 new" for videos that came since it was last
+opened, from YouTube's feed of the playlist or channel (one small request,
+no yt-dlp), asked when the list holding it is shown, four at a time, at
+most every 30 minutes; `[online] check_new_videos` turns it off. Checked
+in headless gamescope with real YouTube; still to try in the Flatpak and
+on a Deck.
+
 v0.11.0 (planned): the first version published in the app's own Flatpak
 repository on GitHub Pages (D81), so installs update themselves (moved
 from v0.9.0 by the owner, then planned for v0.10.0, released without it):
