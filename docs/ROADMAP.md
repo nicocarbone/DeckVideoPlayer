@@ -256,8 +256,8 @@ Fifteenth audit fixed in D96 (folder marks that could pop up late or run
 on, `find`'s complaints about folders inside, *Recently played* after a
 show mark, the online cache losing channels and exact dates). Tested in
 headless gamescope and the Flatpak (local folders, the mock DLNA server,
-real YouTube, the owner's Jellyfin test server read-only); two test
-builds made before release.
+real YouTube, the owner's Jellyfin test server read-only); the owner
+tried the changes on a Deck.
 
 v0.11.0 (planned): the first version published in the app's own Flatpak
 repository on GitHub Pages (D81), so installs update themselves (moved

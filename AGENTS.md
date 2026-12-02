@@ -259,8 +259,8 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
 - v0.10.0 (2026-12-02): *Color range* in the Video menu (D93,
   `dvp/looks.lua` builds its filter), marking a whole folder, show,
   season or list watched (D94), and channel, length and date in lists
-  (D95). Tested in headless gamescope and the Flatpak; two test builds
-  made before release. Plex and Jellyfin folder marks tried read-only
+  (D95). Tested in headless gamescope and the Flatpak; the owner tried
+  the changes on a Deck. Plex and Jellyfin folder marks tried read-only
   only: the server side (every episode marked) is still to check on a
   show that may change. `.dev/bin/yt-dlp` is 2026.11.23 (checksum as in
   the manifest), so dev runs play YouTube. Fifteenth audit (ISSUES.md
