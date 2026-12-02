@@ -236,7 +236,9 @@ keys for development. `REPEATABLE` actions auto-repeat while held (mpv's
 key. The two gamepad triggers (`ANALOG`) get complex bindings instead: the
 pure `trigger_pull(st, event, now)` counts a down as a pull only after
 `SETTLE` (0.12 s) without events of that trigger and `COOLDOWN` (0.25 s)
-after its last pull (D90).
+after its last pull (D90). The sticks need nothing here: the Flatpak's mpv
+is patched so an axis sends one key down past 67 % and one key up under
+50 % (`packaging/flatpak/patches/mpv-gamepad-axes.patch`, D97).
 
 ## `dvp/library.lua`: sources and listings
 

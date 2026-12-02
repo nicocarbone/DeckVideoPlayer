@@ -33,13 +33,15 @@ local REPEATABLE = {
                             -- must not go on to the next chapter
 }
 
--- Analog triggers (D90): mpv turns them into key presses at a fixed
+-- Analog triggers (D90): mpv 0.41 turns them into key presses at a fixed
 -- threshold with no hysteresis, so one pull crossing it slowly gives
 -- down/up/down… within milliseconds, and so does a touch on a stick while
 -- a trigger is held (its "up" ends the trigger's press in mpv). A pull
 -- counts only when the trigger's events have been quiet for SETTLE
 -- seconds and COOLDOWN seconds after the last pull. It acts at once: no
--- delay on a single pull.
+-- delay on a single pull. The Flatpak's mpv is patched against both since
+-- D97 (the same stray keys made a flick of the left stick move a list by
+-- several lines); this check stays for any other mpv.
 M.ANALOG = {GAMEPAD_LEFT_TRIGGER = true, GAMEPAD_RIGHT_TRIGGER = true}
 M.SETTLE, M.COOLDOWN = 0.12, 0.25
 

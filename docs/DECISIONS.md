@@ -3161,3 +3161,54 @@ release bookkeeping is done at the tag, as always.
   70 s, "The folder isn't answering" came at 60 s, and no dialog
   followed. Plex and Jellyfin parts (the episode listings) by unit tests
   only, like the server side of D94.
+
+## D97. Left stick: one flick, one line (mpv patched)
+
+- **Problem** (owner, reproduced on a Deck OLED): the D-pad moved lists
+  one line per press, but quick flicks of the left stick up and down
+  sometimes skipped lines. mpv 0.41's gamepad input
+  (`input/sdl_gamepad.c`) turns each axis into keys at 67 % of its travel
+  and sends a key up for every value between 6 % and 67 %, whichever key
+  is down. The input core releases the held key on any key up
+  (`interpret_key`), so the smallest sideways move of the stick (its X
+  axis in that band) ended a held *down*, and the next Y value pressed
+  it again: one more line. Values wavering around 67 % did the same
+  (no hysteresis, as for the triggers in D90). A perfectly straight flick
+  was fine, which is why it happened only sometimes.
+- **Reproduced** without a Deck: `tools/virtual-gamepad.c`, preloaded into
+  the Flatpak's mpv, attaches an SDL virtual controller and replays a
+  trace (`tools/gamepad-trace.py`: values every 4 ms) in headless
+  gamescope (`GAMEPAD_TRACE=` in `tools/headless-run.sh`, the
+  `gamepad:` step in `tools/mpv-ipc.py`). With v0.10.0, three D-pad
+  presses or three straight flicks moved 3 lines; three flicks straying
+  30 % sideways moved 9, three that just passed the threshold 9, and
+  quick up/down flicks (net 3 down) ended on the last line in one run and
+  back on the first in another (lists wrap). Holding the stick for 0.5 s
+  moved 2 lines instead of 5: each stray up restarted the repeat delay.
+- **Why in mpv, not in Lua (unlike D90):** a script only sees the keys'
+  downs and ups. A stray up from the other axis and a real release look
+  the same, and both can be followed by silence (a stick held at full
+  travel sends no new values). Any rule in Lua either keeps stray
+  presses or cuts holds and repeats short. mpv has the axis values.
+  Distro mpv builds usually have no SDL gamepad support (DEVELOPMENT.md
+  §3), so development runs rarely see these keys at all.
+- **Fix:** `packaging/flatpak/patches/mpv-gamepad-axes.patch`, applied by
+  the manifest to mpv v0.41.0 (only `input/sdl_gamepad.c`). Each axis
+  remembers the key it holds: a key down when it goes past 67 % (as
+  before), a key up for that key only when it comes back under 50 %. Small
+  moves of the other axis or of the right stick send nothing. The triggers
+  get the same hysteresis; D90's debounce stays (harmless, and still
+  needed with any other mpv). The left stick keeps auto-repeat while
+  held, at the D-pad's pace. A diagonal past 67 % on both axes still
+  presses both directions, one after the other (the input core holds
+  one key at a time); that is input, not noise. Upstream mpv's
+  `sdl_gamepad.c` is unchanged in master: the patch must be carried to
+  mpv 0.42 (or dropped if mpv fixes it). The source archive lists the
+  patch (`scripts/make-source-archive.py`), and THIRD_PARTY_NOTICES.md says
+  mpv is modified.
+- **Tested:** with the patched Flatpak, the same traces moved 3 lines each
+  (D-pad, straight, sideways, at the threshold, quick up/down). The stick
+  held for 0.5 s moved 5 lines, like the D-pad held as long. A slow noisy
+  R2 pull gave mpv one key down and one up (`--msg-level=input=trace`)
+  and still jumped to the end of the list. Not yet on a Deck: the traces
+  are made up, so the owner's test build is the real check.

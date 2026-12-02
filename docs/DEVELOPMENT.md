@@ -30,7 +30,8 @@ packaging/              flatpak manifest, desktop/metainfo, icons, Steam artwork
 scripts/                build-flatpak, install-steamos, steam_shortcut.py, dev-run
 tools/                  test tooling: make-test-media, headless-run, mpv-ipc.py, mock-opensubtitles.py;
                         equalize-hrtf.py makes the surround HRTF (D48); deck-sensors.py
-                        logs a Deck's motion sensors (ROADMAP: motion sensors)
+                        logs a Deck's motion sensors (ROADMAP: motion sensors);
+                        virtual-gamepad.c + gamepad-trace.py replay controller input (D97)
 tests/                  unit tests (run inside mpv)
 docs/                   this documentation
 .dev/                   (git-ignored) dev config, resume data, test media, logs
@@ -181,7 +182,20 @@ OSMOCK=1 tools/headless-run.sh -- key:DOWN key:DOWN key:DOWN key:DOWN key:ENTER 
 # Same tests against the installed Flatpak (LuaJIT, SDL gamepad, bundled font, sandbox)
 MODE=flatpak HDR=1 DEVICE=deck-oled tools/headless-run.sh -- key:DOWN key:DOWN key:DOWN \
     key:ENTER sleep:2.5 get:input-gamepad get:hwdec-current key:i sleep:1 shot:/tmp/fp.png
+
+# Controller input (D97): a virtual controller replays a made-up trace of
+# stick or button values into the Flatpak's mpv (MODE=flatpak only: distro
+# mpv has no SDL gamepad). Needs the Flatpak's SDK, which builds
+# .dev/virtual-gamepad.so on first use. Each of dpad, straight, wobble,
+# edge and updown with COUNT 3 should leave the 4th row of the library
+# selected; add MPV_EXTRA=--msg-level=input=trace to see mpv's key events.
+tools/gamepad-trace.py wobble 3 > .dev/wobble.trace
+GAMEPAD_TRACE=.dev/wobble.trace MODE=flatpak tools/headless-run.sh -- sleep:1 gamepad: gshot:/tmp/pad.png
 ```
+
+Upgrading mpv: `packaging/flatpak/patches/mpv-gamepad-axes.patch` (D97)
+must still apply, or be dropped if mpv fixed its stick keys; replay the
+traces above against the new build either way.
 
 Screenshots of HDR (PQ) frames look oversaturated as PNG. That is normal.
 

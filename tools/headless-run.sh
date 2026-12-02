@@ -31,6 +31,10 @@
 #                      (port 8765; its request log is appended to LOG)
 #   OSMOCK_LOGIN=1     also set a mock account (username/password)
 #   MPV_EXTRA="…"      extra mpv arguments (e.g. --msg-level=all=v)
+#   GAMEPAD_TRACE=FILE a virtual controller replays FILE (from
+#                      tools/gamepad-trace.py) at the step "gamepad:".
+#                      MODE=flatpak only: the system mpv has no SDL gamepad
+#                      support. Needs the Flatpak's SDK (D97)
 #   PLEX_WRITE=1       let the app report progress/watched state to Plex
 #                      servers (default: read-only, so tests never change the
 #                      owner's watch history). Plex sign-in for tests:
@@ -129,9 +133,23 @@ if [ "${OSMOCK:-0}" = 1 ]; then
     mock_pid=$!
     mpv_args="$mpv_args --script-opts-append=deckplayer-opensubtitles_url=http://127.0.0.1:8765/api/v1"
 fi
+gamepad=
+if [ -n "${GAMEPAD_TRACE:-}" ]; then
+    if [ "$MODE" != flatpak ]; then
+        echo "GAMEPAD_TRACE needs MODE=flatpak" >&2
+        exit 1
+    fi
+    "$root/tools/build-virtual-gamepad.sh"
+    cp "$GAMEPAD_TRACE" "$CFG/gamepad.trace"
+    rm -f "$CFG/gamepad-go" "$CFG/gamepad-go.done"
+    DVP_GAMEPAD_GO=$CFG/gamepad-go
+    export DVP_GAMEPAD_GO
+    gamepad="--env=LD_PRELOAD=$root/.dev/virtual-gamepad.so --env=DVP_GAMEPAD_TRACE=$CFG/gamepad.trace \
+        --env=DVP_GAMEPAD_GO=$DVP_GAMEPAD_GO"
+fi
 if [ "$MODE" = flatpak ]; then
     # /tmp is private inside Flatpak: share it so the socket and media are reachable.
-    cmd="flatpak run --filesystem=/tmp --filesystem=$root/.dev \
+    cmd="flatpak run --filesystem=/tmp --filesystem=$root/.dev $gamepad \
         --env=DVP_CONFIG_DIR=$CFG/config --env=DVP_DATA_DIR=$CFG/data \
         io.github.nicocarbone.DeckVideoPlayer $mpv_args"
 else
@@ -158,7 +176,7 @@ if [ -n "$mock_pid" ]; then
 fi
 
 echo "--- app log ($LOG) ---"
-grep -E '^\[deckplayer\]|^mock:|Lua error|stack traceback|\[Gamescope WSI\].*colorspace|hdr formats exposed' "$LOG" || true
+grep -E '^\[deckplayer\]|^mock:|^virtual-gamepad:|Lua error|stack traceback|\[Gamescope WSI\].*colorspace|hdr formats exposed' "$LOG" || true
 
 status=$(cat "$status_file" 2>/dev/null || true)
 case "$status" in

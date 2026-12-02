@@ -195,7 +195,8 @@ headless gamescope; the owner tried the test build on a Deck.
 
 mpv 0.42 and libplacebo 7.387 (planned, moved out of v0.9.0): once mpv
 0.42.1 is out, with streaming tests for mpv's new libcurl backend
-(`--curl-enabled=no` as the fallback), as a release of its own.
+(`--curl-enabled=no` as the fallback), as a release of its own. The
+stick patch (D97) goes along, and the gamepad traces are replayed.
 
 **CI actions on Node.js 24** (done, in v0.9.2, D87): every pinned
 action moved to a release built for Node 24, and `flatpak-builder` back to
@@ -258,6 +259,13 @@ show mark, the online cache losing channels and exact dates). Tested in
 headless gamescope and the Flatpak (local folders, the mock DLNA server,
 real YouTube, the owner's Jellyfin test server read-only); the owner
 tried the changes on a Deck.
+
+Since v0.10.0 (for the next release): quick flicks of the left stick
+skipped lines on a Deck (the D-pad didn't), because mpv's stick keys
+sent stray presses; mpv is patched so an axis presses once past 67 % and
+lets go under 50 % (D97). Reproduced and checked in headless gamescope
+with a virtual controller replaying made-up stick traces; still to try
+on a Deck.
 
 v0.11.0 (planned): the first version published in the app's own Flatpak
 repository on GitHub Pages (D81), so installs update themselves (moved

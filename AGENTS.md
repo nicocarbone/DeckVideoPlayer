@@ -14,7 +14,7 @@ non-trivial.
 | Choices remembered per movie or season | `…/dvp/memory.lua` (store, keys), `…/dvp/submemory.lua` (subtitles, D72), `…/dvp/videomemory.lua` (Picture, HDR, D73; online Quality per list, D89) |
 | Menus/dialogs component | `…/dvp/menu.lua` |
 | Drawing primitives, icons, button glyphs, theme | `…/dvp/ui.lua` |
-| Button → action mapping | `…/dvp/input.lua` |
+| Button → action mapping | `…/dvp/input.lua`; stick and trigger keys come from mpv, patched in `packaging/flatpak/patches/mpv-gamepad-axes.patch` (D97) |
 | Wiring, lifecycle, resume save/restore | `…/main.lua` |
 | Settings schema | `…/dvp/config.lua` + `app/share/deckvideoplayer/config.ini` |
 | HDR / refresh rate / device detection | `…/dvp/display.lua`, `helper/dvp-gamescope-refresh.c` (D31), `app/share/deckvideoplayer/mpv/mpv.conf`, `app/bin/deckvideoplayer` |
@@ -50,6 +50,8 @@ scripts/dev-run.sh --window --media .dev/test-media/Videos   # interactive, syst
 scripts/build-flatpak.sh [--install]           # Flatpak bundle → dist/
 MODE=flatpak tools/headless-run.sh -- …        # test the installed Flatpak
 SURROUND=1 / OSMOCK=1 tools/headless-run.sh -- …   # v0.2 features (mock subtitle API)
+tools/gamepad-trace.py wobble 3 > .dev/w.trace     # controller input (D97, Flatpak only):
+GAMEPAD_TRACE=.dev/w.trace MODE=flatpak tools/headless-run.sh -- sleep:1 gamepad: gshot:/tmp/pad.png
 ```
 
 Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
@@ -114,6 +116,8 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   it as the GitHub release text (D41, `docs/DEVELOPMENT.md` §7).
 - Adding or upgrading a Flatpak module: update `THIRD_PARTY_NOTICES.md`;
   `scripts/make-source-archive.py` picks the new pins up by itself (D36).
+  mpv carries a patch (D97): on an upgrade it must still apply (or be
+  dropped if mpv fixed its stick keys); replay the gamepad traces.
 - v0.3.0 released 2026-10-24 (tag `v0.3.0`): Plex source (D37), QR
   sign-in and Plex subtitle downloads (D38), verified against the owner's
   server (local + remote address, 4K HDR10 direct play) and on a Deck. Third audit (ISSUES.md
@@ -269,6 +273,12 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   played* follows a show mark, playlist listings no longer erase cached
   channels and exact dates. The Flatpak repository planned for v0.10.0
   (D81) moved to v0.11.0.
+- Since v0.10.0 (not released): quick flicks of the left stick skipped
+  lines on a Deck while the D-pad didn't. mpv's stick keys sent stray
+  presses, so mpv is patched (D97,
+  `packaging/flatpak/patches/mpv-gamepad-axes.patch`). Reproduced and
+  checked in headless gamescope with a virtual controller
+  (`tools/virtual-gamepad.c`, `GAMEPAD_TRACE`). Not yet tried on a Deck.
 - Planned: see `docs/ROADMAP.md`. Next, in order: rename library sources
   (the UI's first text field), in-app SMB (libsmb2 helper), NFS,
   copies from network shares, next episode from *Continue watching*.

@@ -15,7 +15,7 @@ as `DeckVideoPlayer-<version>-sources.tar.gz`
 
 | Component | Version | Licence | Notes |
 |---|---|---|---|
-| [mpv](https://mpv.io) | 0.41.0 | GPL-2.0-or-later | playback engine |
+| [mpv](https://mpv.io) | 0.41.0, modified | GPL-2.0-or-later | playback engine. Changed by one patch, `packaging/flatpak/patches/mpv-gamepad-axes.patch` (2026-12-02): stick and trigger keys without stray presses (D97) |
 | [FFmpeg](https://ffmpeg.org) | n9.0.1 | **GPL-3.0-or-later** (built with `--enable-gpl --enable-version3`) | decoders, demuxers, filters, `ffprobe` (Video info), `ffmpeg` (joins video and audio of online video downloads); with libmysofa from the runtime |
 | [libplacebo](https://code.videolan.org/videolan/libplacebo) | 7.360.1 | LGPL-2.1-or-later | GPU rendering; its bundled submodules (Vulkan-Headers, glad, fast_float, jinja, markupsafe) keep their own permissive licences |
 | [libass](https://github.com/libass/libass) | 0.17.5 | ISC | subtitle and UI rendering |

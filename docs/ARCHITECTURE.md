@@ -258,7 +258,8 @@ rename).
   `org.freedesktop.Platform//26.08`. It builds LuaJIT, libXpresent,
   uchardet, libass, zimg, a decode-only FFmpeg (with libmysofa for the
   headphone-surround filter; with the `ffprobe` and `ffmpeg` programs),
-  libplacebo, mpv 0.41 (with `sdl2-gamepad`, `lua=luajit`), QuickJS-NG,
+  libplacebo, mpv 0.41 (with `sdl2-gamepad`, `lua=luajit`, and a patch
+  so a stick's flick is one key press, D97), QuickJS-NG,
   and installs yt-dlp's zipapp (on the runtime's Python), the Inter font
   and the app files. Flathub's `io.mpv.Mpv` can't be used because it is built without
   SDL2 gamepad support.

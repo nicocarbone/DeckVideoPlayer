@@ -199,6 +199,9 @@ modules:
         url: https://github.com/mpv-player/mpv.git
         tag: v0.41.0
         commit: 41f6a645068483470267271e1d09966ca3b9f413
+      # Stick and trigger keys without stray presses (D97).
+      - type: patch
+        path: patches/mpv-gamepad-axes.patch
 
   # JavaScript runtime for yt-dlp (D84): YouTube's challenges need one
   # (yt-dlp --js-runtimes quickjs). Only the qjs program is kept.

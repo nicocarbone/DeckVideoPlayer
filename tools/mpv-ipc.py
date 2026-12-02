@@ -16,6 +16,9 @@ step, executed in order:
   raw:JSON          send a raw mpv command array, e.g. raw:'["quit"]'
   sleep:SECONDS     wait
   sh:COMMAND        run a shell command on the host
+  gamepad:[SECONDS] replay the virtual controller's trace and wait for its
+                    end (at most SECONDS, default 60). Needs GAMEPAD_TRACE
+                    in tools/headless-run.sh (D97)
 
 Example:
   tools/mpv-ipc.py /tmp/dvp.sock key:DOWN key:ENTER sleep:2 shot:/tmp/a.png raw:'["quit"]'
@@ -105,6 +108,16 @@ def run_steps(sock, steps):
             continue
         elif kind == "sh":
             subprocess.run(value, shell=True)
+            continue
+        elif kind == "gamepad":
+            go = os.environ.get("DVP_GAMEPAD_GO")
+            if not go:
+                sys.exit("gamepad: needs GAMEPAD_TRACE (tools/headless-run.sh)")
+            open(go, "w").close()
+            deadline = time.time() + float(value or 60)
+            while not os.path.exists(go + ".done") and time.time() < deadline:
+                time.sleep(0.05)
+            time.sleep(0.5)  # the last moves' redraw
             continue
         else:
             sys.exit("unknown step: " + step)
