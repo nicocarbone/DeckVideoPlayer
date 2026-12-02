@@ -2977,3 +2977,123 @@ release bookkeeping done at the tag as always.
   menu opened while a video was opening had no Quality row; once the
   video played, the same open menu showed *Quality: Auto (1080p)*. The
   owner tried the test build on a Deck (v0.9.4).
+
+## D93. Color range in the Video menu
+
+- **Problem** (owner): old SD videos (episodes of a 1980s TV show) looked
+  a little undersaturated. Measured in headless gamescope with a colour
+  chart encoded with different tags: the conversion is right. BT.601
+  video, untagged or tagged normally, reaches the screen within 2 code
+  values of the chart, and mpv guesses BT.601 for untagged SD. Two tags
+  change the picture. The old `bt470bg` transfer (gamma 2.8), which mpv
+  follows to the letter, makes it darker and *more* saturated (mid grey
+  128 → 106). Limited-range video tagged as full range gives grey blacks,
+  dim whites and colours about 10% weaker (black 0 → 14, red 255 → 240):
+  "a little undersaturated". The owner thinks their files are tagged
+  wrongly like that, a common mistake in re-encoded old video.
+- **Choice:** *Color range* in the Video menu, right after Picture: *Auto*
+  (as the video is tagged; shown as "Auto (full)" with the tag from
+  `video-dec-params`), *Limited*, *Full*. The choice goes through mpv's
+  `format` filter (`colorlevels=`, label `dvp-levels`), which only changes
+  what the frames are said to be, so hardware decoding stays. It is first
+  in the filter list, before the user's filters and Clean-up. It is built
+  by `dvp/looks.lua`, which already owns the file-local `vf` list (the
+  looks rebuild it whenever they change, so a second owner would undo
+  it). It is remembered per movie or season with Picture
+  (`video-settings.json`, field `levels`), and `remember_settings = no`
+  turns that off too. The info panel shows it when it isn't Auto ("Limited
+  (the video says full)").
+- **SDR videos only**, like the looks: HDR video is limited range in
+  practice, and a wrong override would break it.
+- **Not done:** treating gamma 2.8 as BT.1886. It is what the tag says,
+  and it makes a video darker and more saturated, not dull. No automatic
+  detection of a wrong tag either: a dark scene and a wrongly tagged one
+  look alike in numbers. No saturation control: a wrong range is the
+  likely cause, and a correct picture is the aim.
+- **Tested:** unit tests (the filter first, Auto and junk add nothing, an
+  old one never kept, the label, the memory). In headless gamescope with
+  VA-API: a limited-range chart tagged full, set to *Limited* in the menu,
+  is exact again after reloading (choice remembered). The filter also
+  works with software decoding (`video-out-params/colorlevels`).
+  Screenshots at 1280×800 and 3840×2160.
+
+## D94. Marking a whole folder watched
+
+- **Problem** (owner): a season watched in another player shows as
+  unwatched here; marking it one episode at a time is slow.
+- **Choice:** the library menu (Menu button), with a folder selected,
+  offers *Mark folder as watched* and *Mark folder as unwatched* ("show",
+  "season" or "list" instead of "folder" where that fits). A confirmation
+  first gives the number of videos ("Mark 13 videos as watched?",
+  selected by default since it was just asked for), because marking
+  clears positions.
+  - **Local folders** (also the SD card, USB drives and mounted shares):
+    the videos in the folder and its subfolders, up to 6 levels down
+    (`find -L … -type f -print0` in a subprocess, so a share that stopped
+    answering can't block the app; "Looking for videos…" after a
+    second). The configured extensions only, and nothing hidden unless
+    `show_hidden` (`library.parse_found_videos`, pure). Downloaded online
+    videos are marked under their link, as when played (`local_key`).
+  - **Plex and Jellyfin shows and seasons:** one request; the server marks
+    the episodes (Plex `/:/scrobble` with the show's or season's rating
+    key, now kept on those folder entries; Jellyfin `UserPlayedItems` on
+    the series or season). Never a library, collection or other folder
+    (`folder_markable`). Read-only in tests like the rest.
+  - **DLNA folders, `.m3u` lists and playlists:** the videos listed in
+    them, one level (a DLNA subfolder is one more request per folder; the
+    owner chose one level).
+- **At most 500 videos at once:** `resume.json` keeps 1000 records and
+  drops the oldest first, so a huge mark would push out older resume
+  positions. Over that the toast says to mark smaller folders.
+- **No check mark on local folders:** knowing whether a folder is all
+  watched would mean listing every subfolder each time the library is
+  shown. Plex and Jellyfin folders show the server's mark as before.
+- **Tested:** unit tests (nouns, `folder_markable`, the Plex rating key,
+  `parse_found_videos` also with a real `find`). In headless gamescope:
+  a local folder with a season folder inside (three episodes marked,
+  then unmarked, records gone); the mock DLNA server's 14-video folder;
+  a YouTube channel's 200 newest; on the owner's Jellyfin test server,
+  read-only: no mark rows on a library, the rows and the confirmation on
+  a show, "would mark watched" logged. The server side (Plex and Jellyfin
+  marking every episode) is not tried yet: test on a show that may
+  change.
+
+## D95. Online videos: channel, length and date in the list
+
+- **Asked for** (owner): more about each video in YouTube lists, e.g.
+  "[Channel Name] Video name (12:34)", and the date it was published. The
+  owner chose the length on the right.
+- **Where it comes from:** a playlist's or channel's flat listing
+  (`yt-dlp --flat-playlist -J`, D84) already has each video's length and,
+  in playlists, its channel. The date needs `--extractor-args
+  youtubetab:approximate_date`, which turns YouTube's "3 weeks ago" into
+  a date (the same requests). These are kept with the titles in
+  `online.json`. A single link in a `.m3u` list gets its channel from
+  the oEmbed title request (D84). Its length and exact date come once it
+  has played, or its Video info has been opened (yt-dlp's answer, which
+  is only used when the hook opened that video: a link to a file plays
+  without the hook, and an untitled one could have taken the previous
+  video's title). `#EXTINF:123,Title` gives a length too.
+- **Shown:** the title with its channel in front ("[Channel] Title"),
+  only when the list's videos come from more than one channel: a
+  channel's own videos, or a list of one channel's, don't repeat it
+  (`label_entries`). The player still shows the title alone. On the right,
+  in the dim text of the resume time: "2 weeks ago · 28:01", next to the
+  watched mark; a progress bar replaces it while a video is partly
+  watched. Rounded down to the largest unit, as video sites do
+  (`util.age_text`).
+- **Other sources get the length too**, since it was there: Plex,
+  Jellyfin and DLNA videos (from the server), local videos once played
+  (`resume.json`). The item's own figure is preferred over
+  `resume.json`'s whole seconds.
+- **Limits:** dates from a listing are YouTube's rounding (a video can show
+  "2 weeks ago" in its channel and "3 weeks ago" once played). Single
+  links show no length or date until played. A premiere still to come
+  shows no date.
+- **Tested:** unit tests (lengths from `#EXTINF`, dates, playlist fields,
+  labels, the cache keeping length and date across a new title, the row
+  text). In headless gamescope with real YouTube: a list mixing channels
+  showed them in front, the Blender channel's 200 newest showed date and
+  length without the channel, and a played single link got its exact
+  date and length (with the test cookies and yt-dlp 2026.11.23).
+  Screenshots at 1280×800 and 3840×2160.

@@ -438,6 +438,8 @@ mp.add_hook("on_load", 50, function()
     local item, backend = servers:item_for(path)
     ctx.submemory:start(path, item)
     local video_choices = ctx.videomemory:start(path, item)
+    -- (Applied with the looks once the file is loaded, D93.)
+    state.video_levels = video_choices and video_choices.levels
     hdr:use(video_choices)
     player:restore_picture(video_choices)
     state.server_subs = nil
@@ -533,11 +535,13 @@ mp.register_event("file-loaded", function()
     state.last_played = state.current_path
     online:stream_done()
     local item, backend = servers:item_for(state.current_path)
-    if backend == online and item.untitled then
+    if backend == online then
+        -- (A title if it had none; its length and date for the list, D95.)
+        local untitled = item.untitled
         online:loaded(item)
-        player:retitle(item.title)
+        if untitled then player:retitle(item.title) end
     end
-    ctx.looks:start(Looks.memory_key(state.current_path, servers:item_for(state.current_path)))
+    ctx.looks:start(Looks.memory_key(state.current_path, servers:item_for(state.current_path)), state.video_levels)
     display:match(Display.video_fps(), function() player:render() end)
     keepawake:set_playing(not mp.get_property_native("pause"))
     if state.resumed_at then

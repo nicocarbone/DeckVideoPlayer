@@ -1445,6 +1445,11 @@ do
     eq("hardware = configured", Player.hwdec_choice(false, "vaapi-copy"), "vaapi-copy")
     eq("hardware when config says no", Player.hwdec_choice(false, "no"), config.HWDEC_AUTO)
     eq("hardware without a value", Player.hwdec_choice(false, nil), config.HWDEC_AUTO)
+    -- Color range row (D93)
+    eq("levels label: auto, tagged", Player.levels_label("auto", "full"), "Auto (full)")
+    eq("levels label: auto, unknown", Player.levels_label("auto", nil), "Auto")
+    eq("levels label: chosen", Player.levels_label("limited", "full"), "Limited")
+    eq("levels label: junk", Player.levels_label("x", "limited"), "Auto (limited)")
     local samples = {{t = 0, count = 0}, {t = 3, count = 6}, {t = 6, count = 12}}
     check("drops below the threshold", not Player.sustained_drops(samples, 6, 10, 15))
     samples[#samples + 1] = {t = 8, count = 16}
@@ -1538,6 +1543,21 @@ do
         and #v.vf == 1 and v.deband == "no" and v["deband-iterations"] == "1")
     check("off: options stay a map", (getmetatable(v["glsl-shader-opts"]) or {}).type == "MAP")
     check("unknown look: like off", #Looks.option_values({look = "film"}, base, 480)["glsl-shaders"] == 1)
+    -- Color range (D93): mpv's format filter, before every other filter
+    v = Looks.option_values({cleanup = "light"}, base, 480, nil, "limited")
+    check("levels: first, then the user's filter and clean-up", #v.vf == 4 and v.vf[1].name == "format"
+        and v.vf[1].label == Looks.LEVELS_LABEL and v.vf[1].params.colorlevels == "limited"
+        and v.vf[2] == user_vf and v.vf[4].label == "dvp-cleanup")
+    eq("levels: full", Looks.option_values({}, base, 480, nil, "full").vf[1].params.colorlevels, "full")
+    check("levels: auto adds nothing", #Looks.option_values({}, base, 480, nil, "auto").vf == 1
+        and #Looks.option_values({}, base, 480, nil, nil).vf == 1)
+    check("levels: junk adds nothing", #Looks.option_values({}, base, 480, nil, "pc").vf == 1)
+    local with_levels = {shaders = {}, opts = {}, vf = {{name = "format", label = Looks.LEVELS_LABEL,
+                                                        params = {colorlevels = "full"}}, user_vf}}
+    v = Looks.option_values({}, with_levels, 480)
+    check("levels: an old one never kept from base", #v.vf == 1 and v.vf[1] == user_vf)
+    check("levels normalized", Looks.normalize_levels("limited") == "limited" and Looks.normalize_levels("full") == "full"
+        and Looks.normalize_levels("auto") == nil and Looks.normalize_levels(3) == nil)
     -- looks.json values
     local n = Looks.normalize("crt")
     check("v1 look string", n and n.look == "crt" and n.grain == nil)
@@ -1705,6 +1725,8 @@ do
     eq("video normalize: HDR off is a value", VM.normalize({enabled = false}).enabled, false)
     local n = VM.normalize({mapping = "app", peak = 5000, itm = 400, picture = "fill", t = 9})
     check("video normalize: values", n.mapping == "app" and n.peak == Hdr.PEAK_MAX and n.itm == 400 and n.picture == "fill" and n.t == 9)
+    eq("video normalize: color range kept", VM.normalize({levels = "limited"}).levels, "limited")
+    eq("video normalize: bad color range", VM.normalize({levels = "tv"}), nil)
     eq("video picture: bars isn't a mode", VM.normalize_picture("bars"), nil)
     eq("video picture: bad crop", VM.normalize_picture({crop = "1;rm", w = 1, h = 1}), nil)
     eq("video picture: crop without size", VM.normalize_picture({crop = "960x720+160+0"}), nil)
@@ -2371,6 +2393,121 @@ end
     for _, n in ipairs(util.readdir(dir, "files") or {}) do os.remove(dir .. "/" .. n) end
     os.remove(dir)
 end)()
+
+-- Folder marks (D94) and names of online videos (D95)
+do
+    local Browser = require "dvp.browser"
+    local Plex = require "dvp.plex"
+    local JF = require "dvp.jellyfin"
+    local ON = require "dvp.online"
+    local now = 1800000000
+    eq("age: minutes", util.age_text(now - 300, now), "5 minutes ago")
+    eq("age: one hour", util.age_text(now - 3600, now), "1 hour ago")
+    eq("age: days", util.age_text(now - 3 * 86400, now), "3 days ago")
+    eq("age: weeks", util.age_text(now - 15 * 86400, now), "2 weeks ago")
+    eq("age: months", util.age_text(now - 61 * 86400, now), "2 months ago")
+    eq("age: a year", util.age_text(now - 400 * 86400, now), "1 year ago")
+    eq("age: just now", util.age_text(now - 10, now), "1 minute ago")
+    eq("age: still to come", util.age_text(now + 86400, now), nil)
+    eq("age: unknown", util.age_text(nil, now), nil)
+    eq("row meta: date and length", Browser.row_meta(754, now - 15 * 86400, now), "2 weeks ago · 12:34")
+    eq("row meta: length over an hour", Browser.row_meta(3725, nil, now), "1:02:05")
+    eq("row meta: nothing known", Browser.row_meta(nil, nil, now), nil)
+    eq("row meta: zero length", Browser.row_meta(0, nil, now), nil)
+    eq("entry length: the item's own first", Browser.entry_seconds({server = {duration = 61000}}, {duration = 60}), 61)
+    eq("entry length: progress record", Browser.entry_seconds({path = "/v/a.mkv"}, {duration = 60}), 60)
+    eq("entry length: server item (ms)", Browser.entry_seconds({server = {duration = 90000}}, {}), 90)
+    eq("entry length: none", Browser.entry_seconds({server = {}}, nil), nil)
+    -- what the View menu calls a folder
+    eq("noun: local folder", Browser.mark_noun({path = "/v/S1", is_dir = true}), "folder")
+    eq("noun: show", Browser.mark_noun({server = {kind = "seasons"}}), "show")
+    eq("noun: Jellyfin one-season show", Browser.mark_noun({server = {kind = "series_episodes"}}), "show")
+    eq("noun: Plex one-season show", Browser.mark_noun({server = {kind = "episodes",
+        key = "/library/metadata/5/allLeaves"}}), "show")
+    eq("noun: season", Browser.mark_noun({server = {kind = "episodes", key = "/library/metadata/6/children"}}), "season")
+    eq("noun: list", Browser.mark_noun({server = {kind = "playlist"}}), "list")
+    eq("noun: DLNA folder", Browser.mark_noun({server = {kind = "container"}}), "folder")
+    -- shows and seasons the servers mark as a whole
+    check("plex: show and season markable", Plex.folder_markable({kind = "seasons", rating_key = "5"})
+        and Plex.folder_markable({kind = "episodes", rating_key = "6"}))
+    check("plex: library or no key not markable", not Plex.folder_markable({kind = "items", rating_key = "5"})
+        and not Plex.folder_markable({kind = "seasons"}))
+    local jid = string.rep("a", 32)
+    check("jellyfin: series and season markable", JF.folder_markable({kind = "episodes", key = jid})
+        and JF.folder_markable({kind = "series_episodes", key = jid}) and JF.folder_markable({kind = "seasons", key = jid}))
+    check("jellyfin: library or bad id not markable", not JF.folder_markable({kind = "items", key = jid})
+        and not JF.folder_markable({kind = "seasons", key = "x"}))
+    local pe = Plex.entries_from({Metadata = {
+        {type = "season", title = "Season 1", index = 1, key = "/library/metadata/7/children", ratingKey = "7"},
+        {type = "show", title = "Odd", key = "/library/metadata/8/children", ratingKey = "8&x=1", childCount = 2}}},
+        "https://srv", "m1", "seasons")
+    check("plex: season keeps its rating key", pe[1].server.rating_key == "7" and Plex.folder_markable(pe[1].server))
+    check("plex: odd rating key dropped", pe[2].server.rating_key == nil and not Plex.folder_markable(pe[2].server))
+    -- the videos of a local folder, as find prints them
+    local lcfg = config.from_text("")
+    local out = "/v/S1/e01.mkv\0/v/S1/notes.txt\0/v/S1/.hidden/e02.mkv\0/v/S1/Sub/e03.MP4\0/v/S1/.e04.mkv\0"
+        .. "/w/e05.mkv\0/v/S1/e01.mkv\0"
+    eq("found videos", table.concat(library.parse_found_videos(out, "/v/S1", lcfg), "|"), "/v/S1/Sub/e03.MP4|/v/S1/e01.mkv")
+    eq("found videos: hidden too", #library.parse_found_videos(out, "/v/S1/", config.from_text("[library]\nshow_hidden = yes\n")), 4)
+    eq("found videos: nothing", #library.parse_found_videos("", "/v", lcfg), 0)
+    local tmp = os.tmpname()
+    os.remove(tmp)
+    util.mkdir_p(tmp .. "/Season 1/Extras")
+    local function touch(path) local f = io.open(path, "w") f:write("x") f:close() end
+    touch(tmp .. "/Season 1/e01.mkv")
+    touch(tmp .. "/Season 1/Extras/making of.mp4")
+    touch(tmp .. "/Season 1/e01.srt")
+    local res = require("mp.utils").subprocess({args = library.find_videos_args(tmp), cancellable = false})
+    local found = library.parse_found_videos(res.stdout, tmp, lcfg)
+    check("found videos with find", #found == 2 and found[1] == tmp .. "/Season 1/Extras/making of.mp4"
+        and found[2] == tmp .. "/Season 1/e01.mkv")
+    for _, f in ipairs({"/Season 1/e01.mkv", "/Season 1/Extras/making of.mp4", "/Season 1/e01.srt"}) do os.remove(tmp .. f) end
+    os.remove(tmp .. "/Season 1/Extras")
+    os.remove(tmp .. "/Season 1")
+    os.remove(tmp)
+    -- lengths, dates and channels of online videos
+    eq("extinf length", ON.extinf_duration("123,Title"), 123)
+    eq("extinf length unknown", ON.extinf_duration("-1,Title"), nil)
+    eq("extinf length before attributes", ON.extinf_duration("95.5 tvg-name=\"x\",T"), 95.5)
+    local links = ON.parse_m3u("#EXTINF:754,Talk\nhttps://example.org/a.mp4\nhttps://example.org/b.mp4\n")
+    check("m3u lengths", links[1].duration == 754 and links[2].duration == nil)
+    eq("date: timestamp", ON.info_date({timestamp = 1794441600}), 1794441600)
+    eq("date: upload date", ON.info_date({upload_date = "20261102"}),
+        os.time({year = 2026, month = 11, day = 2, hour = 12}))
+    eq("date: none", ON.info_date({upload_date = "2026"}), nil)
+    check("video info: date", ON.parse_info({title = "x", upload_date = "20261102"}).date ~= nil)
+    local mix = ON.playlist_links({title = "Mix", entries = {
+        {url = "https://www.youtube.com/watch?v=aaaaaaaaaaa", title = "One", channel = "A", duration = 754,
+         timestamp = 1794441600},
+        {url = "https://www.youtube.com/watch?v=bbbbbbbbbbb", title = "Two", uploader = " B ", duration = 0},
+        {url = "https://www.youtube.com/playlist?list=PLin", title = "Inner", channel = "C"}}},
+        "https://www.youtube.com/playlist?list=PLmix").links
+    check("playlist: channel, length, date", mix[1].channel == "A" and mix[1].duration == 754
+        and mix[1].date == 1794441600 and mix[2].channel == "B" and mix[2].duration == nil and mix[3].channel == nil)
+    local function entry(title, channel, dir) return {is_dir = dir, server = {backend = "online", title = title, channel = channel}} end
+    local mixed = ON.label_entries({entry("One", "A"), entry("Two", "B"), entry("Three"), entry("List", "C", true)})
+    check("labels: channels in front when mixed", mixed[1].label == "[A] One" and mixed[2].label == "[B] Two"
+        and mixed[3].label == "Three" and mixed[4].label == nil)
+    local same = ON.label_entries({entry("One", "A"), entry("Two", "A"), entry("Three")})
+    check("labels: one channel, none in front", same[1].label == "One" and same[2].label == "Two" and same[3].label == "Three")
+    local o = ON.new(nil, {resume = Resume.new(nil), cfg = config.from_text("")})
+    local C, D, E = "https://www.youtube.com/watch?v=ccccccccccc", "https://www.youtube.com/watch?v=ddddddddddd",
+        "https://www.youtube.com/watch?v=eeeeeeeeeee"
+    o.data.titles[C] = {title = "Cached", channel = "Z", duration = 60, date = 1700000000, t = 1}
+    local ce = o:entry_for({url = C, key = C}, "/l.m3u", "l", 1)
+    check("entry from the cache", ce.label == "Cached" and ce.server.channel == "Z" and ce.server.duration == 60000
+        and ce.date == 1700000000)
+    o:learned(C, "New title", nil)
+    local c = o.data.titles[C]
+    check("a new title keeps length, date and channel", c.title == "New title" and c.duration == 60
+        and c.date == 1700000000 and c.channel == "Z")
+    o:learned_meta(D, {title = "Played", duration = 30, date = 5, channel = "Y"})
+    c = o.data.titles[D]
+    check("a played video's length and date", c and c.title == "Played" and c.duration == 30 and c.date == 5
+        and c.channel == "Y")
+    o:learned_meta(E, {duration = 30})
+    eq("nothing kept without a title", o.data.titles[E], nil)
+end
 
 print(string.format("%d checks, %d failures", count, failures))
 mp.commandv("quit", failures == 0 and "0" or "1")

@@ -33,6 +33,12 @@
 -- same when a downloaded copy plays from the list). Titles missing from
 -- the list are asked for when the list is opened (YouTube's oEmbed answer,
 -- else a yt-dlp run) and cached in online.json.
+--
+-- Names (D95): a playlist's listing also gives each video's channel,
+-- length and (YouTube: roughly, from "3 weeks ago") publishing date; they
+-- are kept with the titles, and a played video adds its own. The browser
+-- shows the length and date on the right; the channel goes in front of
+-- the title ("[Channel] Title") only in lists that mix channels.
 
 local utils = require "mp.utils"
 local msg = require "mp.msg"
@@ -230,8 +236,15 @@ function M.extinf_title(info)
     return nil
 end
 
+-- Pure: the length in seconds an "#EXTINF:" line gives ("123,Title"), or
+-- nil (-1 or 0: unknown).
+function M.extinf_duration(info)
+    local d = tonumber(tostring(info or ""):match("^%s*(%-?[%d%.]+)"))
+    return d and d > 0 and d or nil
+end
+
 -- Pure: the links of a list file. Returns links ({url, key, title,
--- folder}) in the file's order, each key once (`folder`: a YouTube
+-- duration, folder}) in the file's order, each key once (`folder`: a YouTube
 -- playlist or channel), and the lines skipped ({count, by = {reason =
 -- count}}).
 function M.parse_m3u(text)
@@ -242,12 +255,12 @@ function M.parse_m3u(text)
         skipped.count = skipped.count + 1
         skipped.by[why] = (skipped.by[why] or 0) + 1
     end
-    local title
+    local title, duration
     for line in (text .. "\n"):gmatch("([^\n]*)\n") do
         line = util.trim((line:gsub("\r$", "")))
         if line:sub(1, 1) == "#" then
             local info = line:match("^#[Ee][Xx][Tt][Ii][Nn][Ff]:(.*)$")
-            if info then title = M.extinf_title(info) end
+            if info then title, duration = M.extinf_title(info), M.extinf_duration(info) end
         elseif line ~= "" then
             -- (Anything after the link on its line is ignored.)
             local url = M.normalize(line:match("^(%S+)"))
@@ -261,12 +274,12 @@ function M.parse_m3u(text)
                 local key = M.canonical(url)
                 if not seen[key] then
                     seen[key] = true
-                    links[#links + 1] = {url = url, key = key, title = title,
+                    links[#links + 1] = {url = url, key = key, title = title, duration = duration,
                                          folder = M.youtube_folder(url) ~= nil or nil}
                     if #links >= MAX_ENTRIES then break end
                 end
             end
-            title = nil
+            title, duration = nil, nil
         end
     end
     return links, skipped
@@ -473,8 +486,29 @@ function M.error_text(stderr)
     return "yt-dlp failed", false
 end
 
+-- Pure: when a video was published (os.time), from a yt-dlp answer or
+-- listing entry: its timestamp, else its upload date ("20261102", taken
+-- at noon), else nil.
+function M.info_date(j)
+    if type(j) ~= "table" then return nil end
+    local ts = tonumber(j.timestamp) or tonumber(j.release_timestamp)
+    if ts and ts > 0 then return math.floor(ts) end
+    local y, m, d = tostring(j.upload_date or ""):match("^(%d%d%d%d)(%d%d)(%d%d)$")
+    if y then return os.time({year = tonumber(y), month = tonumber(m), day = tonumber(d), hour = 12}) end
+    return nil
+end
+
+-- Pure: a channel's name from a yt-dlp answer or listing entry, or nil.
+local function channel_of(j)
+    for _, k in ipairs({"channel", "uploader"}) do
+        local v = j[k]
+        if type(v) == "string" and util.trim(v) ~= "" then return util.trim(v) end
+    end
+    return nil
+end
+
 -- Pure: what a yt-dlp -J answer describes: {title, channel, duration,
--- live, size (bytes, the chosen formats), formats ("137+140"), ext,
+-- date, live, size (bytes, the chosen formats), formats ("137+140"), ext,
 -- playlist (several videos: a playlist, or one video in parts)}.
 function M.parse_info(j)
     if type(j) ~= "table" then return nil end
@@ -487,8 +521,7 @@ function M.parse_info(j)
     end
     local title = type(j.title) == "string" and util.trim(j.title) or nil
     return {title = title ~= "" and title or nil,
-            channel = type(j.channel) == "string" and j.channel or (type(j.uploader) == "string" and j.uploader or nil),
-            duration = tonumber(j.duration), live = j.is_live == true or j.live_status == "is_live"
+            channel = channel_of(j), duration = tonumber(j.duration), date = M.info_date(j), live = j.is_live == true or j.live_status == "is_live"
                 or j.live_status == "is_upcoming",
             size = size and size > 0 and math.floor(size) or nil,
             formats = #ids > 0 and table.concat(ids, "+") or nil, ext = j.ext,
@@ -497,14 +530,13 @@ end
 
 -- Pure: what a flat yt-dlp listing `j` of playlist `url` shows: {title
 -- (nil without one), name (the title, else a label made from the link),
--- channel, links}, links {url, key, title, folder} in its order, each
--- link once; playlists in it (a channel's playlists tab) are folders.
+-- channel, links}, links {url, key, title, channel, duration (s), date,
+-- folder} in its order, each link once; playlists in it (a channel's
+-- playlists tab) are folders.
 function M.playlist_links(j, url)
     local title = type(j.title) == "string" and util.trim(j.title) or ""
     local listing = {title = title ~= "" and title or nil,
-                     channel = type(j.channel) == "string" and j.channel
-                         or (type(j.uploader) == "string" and j.uploader or nil),
-                     links = {}}
+                     channel = channel_of(j), links = {}}
     listing.name = listing.title or M.fallback_label(url)
     local seen = {}
     for _, e in ipairs(type(j.entries) == "table" and j.entries or {}) do
@@ -515,11 +547,36 @@ function M.playlist_links(j, url)
                 seen[key] = true
                 local folder = e._type == "playlist" or (e.ie_key == "YoutubeTab") or M.youtube_folder(link) ~= nil
                 local title = type(e.title) == "string" and util.trim(e.title) ~= "" and util.trim(e.title) or nil
-                listing.links[#listing.links + 1] = {url = link, key = key, title = title, folder = folder or nil}
+                local duration = tonumber(e.duration)
+                listing.links[#listing.links + 1] = {url = link, key = key, title = title, folder = folder or nil,
+                    channel = not folder and channel_of(e) or nil, date = not folder and M.info_date(e) or nil,
+                    duration = not folder and duration and duration > 0 and duration or nil}
             end
         end
     end
     return listing
+end
+
+-- Pure: the browser labels of a list's entries (D95): a video's title,
+-- with its channel in front ("[Channel] Title") when the list's videos
+-- come from more than one channel (a channel's own videos, or a list of
+-- one channel's videos, don't repeat it).
+function M.label_entries(entries)
+    local seen, channels = {}, 0
+    for _, e in ipairs(entries or {}) do
+        local c = not e.is_dir and e.server and e.server.channel
+        if c and not seen[c] then
+            seen[c] = true
+            channels = channels + 1
+        end
+    end
+    for _, e in ipairs(entries or {}) do
+        local item = e.server
+        if item and not e.is_dir and item.backend == M.ID and item.title then
+            e.label = (channels > 1 and item.channel) and ("[" .. item.channel .. "] " .. item.title) or item.title
+        end
+    end
+    return entries
 end
 
 -- Pure: whether a listing kept at `kept.t` is still shown at `now`
@@ -750,20 +807,24 @@ end
 function M:entry_for(link, list_path, list_name, pos)
     local key = link.key
     local title = link.title or self:title_of(key)
+    local cached = type(self.data.titles[key]) == "table" and self.data.titles[key] or {}
     local label = title or M.fallback_label(link.url, self.clean_names)
     if link.folder or self.data.folders[key] then
         return {label = label, name = label, is_dir = true, list = true, path = key, pos = pos,
                 server = {backend = M.ID, machine = M.MACHINE, key = key, kind = "playlist", url = link.url,
                           title = label, untitled = title == nil or nil, parent = list_path}}
     end
+    local duration = link.duration or tonumber(cached.duration)
     local item = {backend = M.ID, machine = M.MACHINE, key = key, rating_key = key, kind = "online",
                   url = link.url, title = label, name = label, untitled = title == nil or nil,
-                  parent = list_path, show = list_name}
+                  parent = list_path, show = list_name,
+                  channel = link.channel or (type(cached.channel) == "string" and cached.channel or nil),
+                  duration = duration and duration * 1000}   -- ms, as Plex
     local play = M.play_path(link.url)
     self.items[play] = item
     -- (A downloaded copy is found by item_for through its download.)
     return {label = label, name = label, is_dir = false, path = self:downloaded(item) or play, pos = pos,
-            server = item, state = self:state_of(item)}
+            server = item, state = self:state_of(item), date = link.date or tonumber(cached.date)}
 end
 
 -- Downloads that finished (or were deleted) since the entries were made:
@@ -821,6 +882,7 @@ function M:list(loc, cb, quiet)
         for i, link in ipairs(links) do
             entries[#entries + 1] = self:entry_for(link, path, list_name, i)
         end
+        M.label_entries(entries)
         if skipped.count > 0 then
             skipped.why = M.main_reason(skipped.by)
             msg.info(string.format("online: %d lines of %s skipped (%s)", skipped.count, util.basename(path),
@@ -844,12 +906,14 @@ function M:list_playlist(loc, cb, quiet)
         for _, link in ipairs(listing.links) do
             entries[#entries + 1] = self:entry_for(link, url, listing.name, #entries + 1)
         end
-        cb(entries)
+        cb(M.label_entries(entries))
         if not quiet then self:fetch_titles(entries) end
     end
     local kept = self:kept_listing(url)
     if kept then return show(kept) end
-    self:ytdlp({"--flat-playlist", "-J", "--playlist-end", tostring(PLAYLIST_MAX), "--", url}, "titles", function(res)
+    -- (approximate_date: YouTube's "3 weeks ago" as a date, D95.)
+    self:ytdlp({"--flat-playlist", "-J", "--playlist-end", tostring(PLAYLIST_MAX),
+                "--extractor-args", "youtubetab:approximate_date", "--", url}, "titles", function(res)
         local j = res.status == 0 and utils.parse_json(res.stdout or "") or nil
         if type(j) ~= "table" then return cb(nil, (M.error_text(res.stderr))) end
         local listing = M.playlist_links(j, url)
@@ -858,7 +922,10 @@ function M:list_playlist(loc, cb, quiet)
             self:learned(url, listing.title, listing.channel)
         end
         for _, link in ipairs(listing.links) do
-            if link.title and not link.folder then self.data.titles[link.key] = {title = link.title, t = os.time()} end
+            if link.title and not link.folder then
+                self.data.titles[link.key] = {title = link.title, channel = link.channel, duration = link.duration,
+                                              date = link.date, t = os.time()}
+            end
         end
         self:save()
         self:keep_listing(url, listing)
@@ -904,14 +971,35 @@ end
 function M:learned(key, title, channel, entries)
     if type(title) ~= "string" or util.trim(title) == "" then return end
     title = util.trim(title)
-    self.data.titles[key] = {title = title, channel = channel, t = os.time()}
+    local old = type(self.data.titles[key]) == "table" and self.data.titles[key] or {}
+    channel = type(channel) == "string" and util.trim(channel) ~= "" and util.trim(channel) or old.channel
+    self.data.titles[key] = {title = title, channel = channel, duration = old.duration, date = old.date,
+                             t = os.time()}
     for _, e in ipairs(entries or {}) do
         local item = e.server
         if item and item.key == key and item.untitled then
             item.title, item.name, item.untitled = title, title, nil
             e.label, e.name = title, title
         end
+        if item and item.key == key and channel then item.channel = channel end
     end
+end
+
+-- A video's length and publishing date, learnt from yt-dlp (`info`:
+-- parse_info), kept with its title for the next listing (D95).
+function M:learned_meta(key, info)
+    if not info then return end
+    local c = self.data.titles[key]
+    if type(c) ~= "table" then
+        -- (A link titled by its list: yt-dlp's title is kept too, the list's
+        -- still wins.)
+        if not info.title then return end
+        c = {title = info.title, t = os.time()}
+        self.data.titles[key] = c
+    end
+    if info.duration and info.duration > 0 then c.duration = info.duration end
+    if info.date then c.date = info.date end
+    if info.channel and not c.channel then c.channel = info.channel end
 end
 
 -- yt-dlp said link `key` is a playlist: its entries become folders (now
@@ -955,6 +1043,7 @@ function M:fetch_titles(entries)
         if redraw or not self.on_titles then return end
         redraw = mp.add_timeout(TITLES_SHOW, function()
             redraw = nil
+            M.label_entries(entries)
             self.on_titles()
         end)
     end
@@ -966,6 +1055,7 @@ function M:fetch_titles(entries)
             redraw = nil
         end
         self:save()
+        M.label_entries(entries)
         if self.on_titles then self.on_titles() end
     end
     local next_yt = 0
@@ -1132,10 +1222,21 @@ end
 -- The video once it plays (file-loaded): the title yt-dlp found, for the
 -- overlay, "Recently played" and the next listing.
 function M:loaded(item)
-    if not item or not item.untitled then return end
-    local res = mp.get_property_native("user-data/mpv/ytdl/json-subprocess-result")
+    if not item then return end
+    -- The hook's last answer is only this video's if the hook opened it (a
+    -- link to a file plays without it, and the answer stays from before).
+    local res = (mp.get_property("path") or ""):sub(1, 7) == "ytdl://"
+        and mp.get_property_native("user-data/mpv/ytdl/json-subprocess-result") or nil
     local j = type(res) == "table" and res.stdout and utils.parse_json(res.stdout)
     local info = M.parse_info(j)
+    -- (Its length and date for the list, D95.)
+    if not item.untitled then
+        if info then
+            self:learned_meta(item.key, info)
+            self:save()
+        end
+        return
+    end
     local title = info and info.title or nil
     if not title then
         title = mp.get_property("media-title")
@@ -1143,6 +1244,7 @@ function M:loaded(item)
     end
     if not title then return end
     self:learned(item.key, title, info and info.channel)
+    self:learned_meta(item.key, info)
     item.title, item.name, item.untitled = title, title, nil
     self:save()
 end
@@ -1195,6 +1297,8 @@ function M:video_info(ref, cb)
             return cb(nil, "This link is a playlist: open it to see its videos")
         end
         if info.title and ref.untitled then self:learned(ref.key, info.title, info.channel) end
+        self:learned_meta(ref.key, info)
+        self:save()
         cb(VideoInfo.from_ytdlp(j, "Online · " .. M.site(url)))
     end)
 end

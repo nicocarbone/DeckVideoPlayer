@@ -110,11 +110,20 @@ See the controls table in the [README](../README.md#controls). Notes:
   tracks, and where the file is (folder or drive, or the server).
 - **A** on a partly watched file asks *Resume from …* or *Start from the
   beginning*. **X** starts from the beginning directly.
+- A video's length shows on the right of its row when it is known (server
+  videos, online videos in playlists, local videos once played).
+- **Mark folder as watched** (Menu, with a folder selected): marks every
+  video in it, for example a season you watched in another player.
+  *Mark folder as unwatched* undoes it (and clears resume positions). It
+  asks first, with the number of videos. A local folder includes its
+  subfolders; a Plex or Jellyfin show or season is marked on the server
+  (*Mark show / season as …*); a DLNA folder, a list or a playlist marks
+  the videos listed in it. Up to 500 videos at once.
 - Videos after the chosen one in the same folder play automatically
   (`autoplay_next`).
-- **Video menu** (*Menu → Video*) holds *Picture*, *Match refresh rate*,
-  *Decoding* and, on HDR screens, the HDR settings below; for online
-  videos also *Quality* ([Online videos](#online-videos)).
+- **Video menu** (*Menu → Video*) holds *Picture*, *Color range*, *Match
+  refresh rate*, *Decoding* and, on HDR screens, the HDR settings below;
+  for online videos also *Quality* ([Online videos](#online-videos)).
 - **Decoding** (Video menu): hardware (default, saves battery) or
   software for the current video. On a Steam Deck, 4K AV1 videos can
   stutter with the hardware decoder; software plays them smoother at
@@ -129,6 +138,11 @@ See the controls table in the [README](../README.md#controls). Notes:
   (a 4:3 show stored as 16:9, a widescreen film with bars above and below):
   Fit and Fill treat them as picture. It looks at the current frame, so
   use it in a bright scene. Fill crops the edges of the picture instead.
+- **Color range** (Auto / Limited / Full, Video menu, SDR videos) fixes
+  a video whose file says the wrong range. If blacks look dark grey and
+  colours a little dull, choose *Limited*; if dark areas look crushed and
+  colours too strong, choose *Full*. *Auto* shows what the file says, as
+  in "Auto (full)". Remembered for the movie or season, like Picture.
 - **B** during playback first hides the controls (and then the info panel);
   with nothing on screen it stops and returns to the library.
 - **Opening a file from a file manager or the command line** (Desktop Mode
@@ -380,7 +394,11 @@ What each kind of link does:
   the screen (1080p on the Deck, up to 4K on a 4K TV), in the video's
   original audio language, with HDR and surround sound when the video has
   them. Subtitles in your `subtitle_languages`, YouTube's automatic ones
-  when there are no others.
+  when there are no others. The row shows how long ago it was published
+  and its length once they are known (right away in playlists and
+  channels, after the first play for a single link). In a list with
+  videos from several channels, the channel's name comes first:
+  *[Channel] Title*. `#EXTINF:754,My title` gives a length too.
 - **A YouTube playlist or channel** is a folder inside the list: its
   videos (a channel's 200 most recent), fetched from YouTube when you
   open it (a few seconds). For 30 minutes after that it shows again at

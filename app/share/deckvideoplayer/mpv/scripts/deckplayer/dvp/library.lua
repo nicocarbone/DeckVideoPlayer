@@ -448,6 +448,49 @@ function M.listing_error(res)
     return (line:gsub("^find: ", ""):gsub("^'.-': ", ""))
 end
 
+-- Folder marks (D94): the video files in a folder and its subfolders, at
+-- most FIND_DEPTH levels down. find(1) prints each path, NUL-terminated.
+M.FIND_DEPTH = 6
+
+function M.find_videos_args(path)
+    return {"find", "-L", path, "-mindepth", "1", "-maxdepth", tostring(M.FIND_DEPTH), "-type", "f", "-print0"}
+end
+
+-- Pure: the video files of find_videos_args()' output under `root`, as the
+-- library would list them (configured extensions; nothing in or under a
+-- hidden name unless show_hidden), sorted, each once.
+function M.parse_found_videos(out, root, cfg)
+    local prefix = root:sub(-1) == "/" and root or (root .. "/")
+    local found, seen = {}, {}
+    for path in tostring(out or ""):gmatch("([^%z]+)%z") do
+        local rel = path:sub(1, #prefix) == prefix and path:sub(#prefix + 1) or nil
+        local hidden = rel and not cfg.library.show_hidden
+            and (rel:sub(1, 1) == "." or rel:find("/.", 1, true) ~= nil)
+        if rel and rel ~= "" and not hidden and not seen[path] and M.is_video(util.basename(path), cfg) then
+            seen[path] = true
+            found[#found + 1] = path
+        end
+    end
+    table.sort(found)
+    return found
+end
+
+-- The video files under folder `path`, found in a subprocess (it may be on
+-- a network share). cb(paths) or cb(nil, err). Returns a handle for
+-- mp.abort_async_command(). (Folders it can't read are skipped.)
+function M.find_videos_async(path, cfg, cb)
+    if path:sub(1, 1) ~= "/" then
+        cb(nil, "not an absolute path")
+        return nil
+    end
+    return mp.command_native_async({name = "subprocess", args = M.find_videos_args(path), capture_stdout = true,
+                                    capture_stderr = true, playback_only = false}, function(_, res)
+        local err = M.listing_error(res)
+        if err then return cb(nil, err) end
+        cb(M.parse_found_videos(res.stdout, path, cfg))
+    end)
+end
+
 -- Lists a folder in a subprocess, so a network share that doesn't answer
 -- can't block the app. cb(entries) or cb(nil, err). Returns a handle for
 -- mp.abort_async_command().

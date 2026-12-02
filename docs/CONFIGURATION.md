@@ -27,7 +27,7 @@ in `dvp/config.lua`.
 | `subtitle_languages` | csv | `eng` (template) | mpv `slang`. |
 | `subtitles` | `auto` \| `always` \| `forced` \| `off` | `auto` | Subtitle auto-selection (D9). |
 | `resume` | bool | `yes` | Offer to resume; with `remember_settings`, also restore a local file's audio track. |
-| `remember_settings` | bool | `yes` | Remember choices made in the menus: subtitle track, size, brightness, position (per movie or season) and delay (per video); Picture and HDR choices (per movie or season); Look, Grain, Clean-up (per folder or show); Decoding (per video); Quality of online videos (per list). `no`: forgotten when the app closes; what is saved stays on disk, unused (D72, D73). |
+| `remember_settings` | bool | `yes` | Remember choices made in the menus: subtitle track, size, brightness, position (per movie or season) and delay (per video); Picture, Color range and HDR choices (per movie or season); Look, Grain, Clean-up (per folder or show); Decoding (per video); Quality of online videos (per list). `no`: forgotten when the app closes; what is saved stays on disk, unused (D72, D73). |
 | `autoplay_next` | bool | `yes` | Queue the following videos of the same folder. |
 | `seek_short` | seconds | `10` | D-pad ←/→ step. |
 | `seek_long` | seconds | `60` | L1/R1 step. |

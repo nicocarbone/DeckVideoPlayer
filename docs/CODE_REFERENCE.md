@@ -155,7 +155,9 @@ Responsibilities:
 `trim`, `split(s, sep)` (trims, drops empties), `clamp`, `round`,
 `expand_path` (`~`, `$VAR`, `${VAR}`, strips trailing `/`), `join`,
 `basename`, `dirname`, `extension` (lowercase), `strip_extension`,
-`format_time(sec, force_hours)`, `ass_escape` (makes text literal for
+`format_time(sec, force_hours)`, `age_text(t, now)` ("3 weeks ago", in the
+largest whole unit; nil for a time not known or still to come, D95),
+`ass_escape` (makes text literal for
 libass, same technique as mpv's osc), `utf8_len`, `utf8_truncate(s, n)`
 (adds `…`), `natural_key` (zero-pads digit runs to 12 → "Ep 2" < "Ep 10"),
 `read_file`, `write_file_atomic(path, data, private)` (tmp + rename;
@@ -275,6 +277,11 @@ after its last pull (D90).
   `parse_listing(out, path, cfg, sort_mode)` (NUL-separated records,
   names may hold tabs and newlines) and `listing_error(res)` (find's
   reason, e.g. "Permission denied"; partial output counts as success).
+- `find_videos_async(path, cfg, cb)` (D94): the video files in a folder
+  and its subfolders (`FIND_DEPTH` = 6 levels, `find_videos_args(path)`:
+  `find -L … -type f -print0`), for *Mark folder as watched*. Pure
+  `parse_found_videos(out, root, cfg)`: configured extensions, nothing in
+  or under a hidden name unless `show_hidden`, sorted, each once.
 - `display_name(name, is_dir, clean)`: strips the extension; with `clean`,
   `.`/`_` → spaces when the name has no spaces.
 - `download_folder(cfg)` → the expanded `[library] download_folder` or
@@ -515,7 +522,9 @@ is no connection or no answer: main.lua then clears the playlist and makes
 the file fail at once via `stream-open-filename`, D45),
 `media_token(item)` / `header_fields(item)` (transient token for mpv;
 never falls back to the account token), `report(item, state, time, duration, sync)`,
-`set_watched(item, watched, cb, sync)`, `metadata(machine, key, cb)` (full
+`set_watched(item, watched, cb, sync)` (a show or season: all its
+episodes), pure `folder_markable(ref)` (a show or season folder entry,
+which carries its `rating_key`, D94), `metadata(machine, key, cb)` (full
 metadata for Video info: `cb(md, err, server_name)`),
 `remove_from_continue(item, cb)` (`PUT /actions/removeFromContinueWatching`,
 D50), `resolve(machine, key, siblings, cb)` (a *Recently played* entry →
@@ -611,7 +620,9 @@ token, `streams_anonymously`, with a 1-byte range request to `/dev/null`;
 resets the item's "playing" report state), `header_fields(item)` (empty unless the
 server needs the token), `report(item, state, time, duration, sync)`
 (`/Sessions/Playing`, `…/Progress`, `…/Stopped`), `set_watched(item,
-watched, cb, sync)` (`/UserPlayedItems`), `describe(path)`,
+watched, cb, sync)` (`/UserPlayedItems`; a series or season: all its
+episodes), pure `folder_markable(ref)` (series and seasons only, D94),
+`describe(path)`,
 `fetch_range(…)`, `forget_session(id)`, `forget_token(id)`,
 `download_info(item, cb)` / pure `download_parts(it, base)`
 (`/Items/<id>/Download`, honours `CanDownload`, D60). `readonly`
@@ -682,7 +693,8 @@ normalized; the key of a link), `file_name`, `is_wiki_page(url)` (`/wiki/<Namesp
 whatever it ends with), `is_direct` (a video file or manifest by
 extension, not a wiki page: played as is), `is_manifest` (`.m3u8` / `.mpd`: downloaded by yt-dlp),
 `play_path(url)` (the link, or `ytdl://<canonical>`), `extinf_title`,
-`parse_m3u(text)` → links `{url, key, title, folder}` and skipped
+`extinf_duration` (`#EXTINF:123,…`, D95),
+`parse_m3u(text)` → links `{url, key, title, duration, folder}` and skipped
 `{count, by}`, `main_reason(by)`, `fallback_label(url, clean)`, `site`,
 `oembed_url`, `recent_key` / `parse_recent_key` / `recent_ref`
 (`online:<canonical link>`), `stream_height(screen_h, quality)` (an
@@ -693,7 +705,10 @@ yt-dlp `-f` and `-S` (ends in `/bv`: a video with no sound, D92), `sub_langs(sla
 `common_args(cookies)`,
 `raw_options(sort, langs, cookies)` (mpv's `ytdl-raw-options`),
 `error_text(stderr)` → message, retry, `parse_info(json)` (a `-J`
-answer: title, channel, duration, live, size, format ids, playlist),
+answer: title, channel, duration, date, live, size, format ids, playlist),
+`info_date(j)` (timestamp, else upload date at noon), `label_entries(entries)`
+("[Channel] Title" only when the videos come from more than one channel,
+D95),
 `download_args(url, formats, dir, langs)`.
 
 Instance: `new(data_dir, {resume, cfg, config_dir, device})` loads
@@ -716,9 +731,12 @@ hook at priority 5) and `stream_done()` (drops that copy),
 playlist; a downloaded copy is the entry's path), `refresh_entries(entries)`
 (after downloads changed), `read_list(path, cb)` (`head -c`, given up
 after 10 s), `list(loc, cb, quiet)` (a list file, or `list_playlist` for
-kind "playlist": `yt-dlp --flat-playlist -J`, 200 entries, read by pure
+kind "playlist": `yt-dlp --flat-playlist -J` with
+`youtubetab:approximate_date`, 200 entries, read by pure
 `playlist_links(j, url)`: `title` nil without one, `name` then a label
-from the link; `quiet`: no title search). A playlist's
+from the link; each link's `channel`, `duration` (s) and `date`, kept with
+its title; `quiet`: no title search). Entries carry `date`, and their
+items `channel` and `duration` (ms). A playlist's
 listing (its links only; entries are made again each time, with current
 progress) is kept in memory for `LISTING_KEEP` (30 min, by `os.time`,
 pure `listing_fresh(kept, now)`), at most 20 playlists:
@@ -729,11 +747,15 @@ for YouTube videos, four at a time, yt-dlp batches of 15 for the rest,
 two at a time, which also mark playlists: `became_folder`; redrawn as
 titles arrive),
 `stop_titles()` (the list was left: browser's `cancel_listing`),
-`learned(key, title, channel, entries)`, `found_playlist(key, info)`,
+`learned(key, title, channel, entries)` (keeps a known length and date),
+`learned_meta(key, info)` (length, date and channel from a yt-dlp answer,
+D95), `found_playlist(key, info)`,
 `resolve(id, key, siblings, cb)` (alone after 15 s), `item_for(path)` (a
 link, or a downloaded file through its download), `prepare` (the local
 position; records the video's list), `set_watched` (local), `describe`,
-`loaded(item)` (title from the hook's answer, file-loaded),
+`loaded(item)` (file-loaded, every online video: title if it had none,
+and length and date, from the hook's answer, only when the hook opened
+this video),
 `play_error(path)` (why the hook failed, end-file), `video_info(ref, cb)`
 (ffprobe for files and downloaded copies, else `yt-dlp -J` with the
 subtitle languages → `VideoInfo.from_ytdlp`), `download_info(job, cb)`
@@ -775,8 +797,12 @@ medium / strong), cleanup (off / light / strong), with `ORDER`, `LABELS`,
 that aren't "off"; v1 values were a look name). Observes `video-params`
 and `video-crop`. `start(key)` at each file (reads the options before any
 look: `glsl-shaders`, `glsl-shader-opts`, `vf`, `deband`,
-`deband-iterations`), `set(setting, value)` (Video menu: applies and
-remembers), `available()` (true for SDR, false for HDR, nil while
+`deband-iterations`; `levels`: the remembered Color range), `set(setting,
+value)` (Video menu: applies and remembers), Color range (D93):
+`set_levels(value)` (applies; the player remembers it in
+`videomemory`), `levels_choice()` ("auto" / "limited" / "full"),
+`tagged_levels()` (`video-dec-params/colorlevels`), `LEVELS`,
+`LEVEL_LABELS`, pure `normalize_levels(v)`, `available()` (true for SDR, false for HDR, nil while
 unknown), `cleanup_available()` (SDR and SD), `shown()` (the effective
 choice), `apply()` (sets as file-local options only the values that
 changed: a new filter list restarts the filters). Pure (unit-tested):
@@ -784,7 +810,9 @@ changed: a new filter list restarts the filters). Pure (unit-tested):
 "…:folder:<container>", "…:item:<id>", or nil), `source_lines(h, crop)`,
 `is_sd(w, h)` (up to 1024×576), `effective(choice, sdr, sd)`,
 `normalize(value)` (a looks.json value to a choice), `option_values(choice,
-base, lines)`, `describe(choice)`, `serialize(value)`. Clean-up is two
+base, lines, screen_h, levels)`, `describe(choice)`, `serialize(value)`.
+A Color range is a first `vf` entry, mpv's `format` with `colorlevels`
+(`LEVELS_LABEL`, `dvp-levels`), applied for SDR videos only. Clean-up is two
 `vf` entries: mpv's `format` (`yuv420p`, `FORMAT_LABEL`, so hardware
 frames are copied to memory) and lavfi (`FILTER_LABEL`, `dvp-cleanup`);
 our shaders and filters are never taken from the base options. Field
@@ -823,8 +851,9 @@ and stores), `brightness()`, `set_brightness(level)`, `forget(path)`.
 ## `dvp/videomemory.lua`: remembered Picture and HDR choices (D73)
 
 `new(data_dir)`, on a Memory in `video-settings.json`: per movie or season,
-fields `enabled`, `mapping`, `peak`, `itm` (`Hdr.CHOICES`) and `picture`
-("fit" / "fill" / "stretch", or `{crop, w, h}`). Pure: `normalize(entry)`,
+fields `enabled`, `mapping`, `peak`, `itm` (`Hdr.CHOICES`), `picture`
+("fit" / "fill" / "stretch", or `{crop, w, h}`) and `levels` (Color range,
+"limited" / "full", D93: main.lua hands it to `looks:start`). Pure: `normalize(entry)`,
 `normalize_picture(p)`, `crop_for(picture, w, h)`. Instance:
 `start(path, item)` → the entry or nil, `set(field, value)`, `forget(path)`.
 Online videos' Quality (D89), field `quality` (`config.STREAM_QUALITIES`)
@@ -1019,7 +1048,15 @@ State: `stack` of locations `{path, label, is_root?}`, `entries`,
   playlists' kept listings: `online:forget_listings()`, D91), go to library
   start (whenever not `at_start()`), mark watched / unwatched (both for a
   partly watched video; `mark(entry, watched)` goes to the server, updating a
-  *Recently played* copy, or resume.json), remove from Continue watching
+  *Recently played* copy, or resume.json), mark a folder watched /
+  unwatched (D94: `mark_scope(e)` → "files" (a local folder, through
+  `library.find_videos_async`), "server" (a Plex / Jellyfin show or
+  season, `folder_markable`) or "listing" (a DLNA folder, a list, a
+  playlist: the backend's `list`, one level), nil for sources and other
+  folders; `mark_folder(entry, watched)`, `confirm_mark(entry, watched,
+  count, action)`, `confirm_local_marks(entry, watched, keys, files)` (at
+  most `MARK_MAX` = 500), `mark_server_folder(entry, watched)`; pure
+  `mark_noun(e)` → "folder" / "show" / "season" / "list"), remove from Continue watching
   (`remove_from_continue(entry)`, Plex *Continue watching* only), remove
   from recently played, video info (`video_info(entry)`, also on View),
   controls, quit.
@@ -1046,7 +1083,9 @@ State: `stack` of locations `{path, label, is_root?}`, `entries`,
 - `render()`: background, header (title, breadcrumb, counts), rows
   (`draw_row()`; header entries as a small caption with a rule) (icon:
   folder / server / SD card / drive / video, label, status: chevron / ✓ / progress
-  bar + time), scrollbar, empty states, footer hints that depend on the
+  bar + time; a video's date and length, `row_meta(seconds, date, now)`
+  from pure `entry_seconds(e, state)` (the item's own length first, D95),
+  unless a progress bar shows), scrollbar, empty states, footer hints that depend on the
   selected entry. The selected label scrolls when cut (`self.marquee`,
   D32; not while a menu is open over the library).
 
@@ -1091,6 +1130,9 @@ Layout constants: `HEADER_H`, `FOOTER_H`, `ROW_H`, `ROW_GAP`, `FS`.
   `set_quality(item, q)` remembers it for the list and calls
   `ctx.reopen()`, D89), picture (fit / fill = `panscan 1` / stretch = `keepaspect no`), match
   refresh rate (`toggle_refresh()`, shown when `display.refresh_possible`),
+  Color range for SDR videos (D93: `set_levels(value)` applies through
+  `ctx.looks` and remembers in `ctx.videomemory`; pure
+  `levels_label(choice, tagged)` → "Auto (full)", "Limited"),
   decoding (`toggle_decoding()`: `file-local-options/hwdec` from the pure
   `hwdec_choice(software, configured)`, D62), then `hdr_items()` from
   `ctx.hdr`),
@@ -1108,7 +1150,8 @@ Layout constants: `HEADER_H`, `FOOTER_H`, `ROW_H`, `ROW_GAP`, `FS`.
   state, HW, matched Hz), pause icon, progress bar with buffered range and
   chapter ticks, elapsed / remaining / "Ends at" / chapter title, hint bar
   (hidden while a menu is open).
-- `render_info()` / `info_lines()`: codec, resolution, fps, decoder, HDR
+- `render_info()` / `info_lines()`: codec, resolution, fps, Color range
+  when not Auto ("Limited (the video says full)"), decoder, HDR
   source and output, mastering peak, display Hz, audio, audio output
   (plus "· headphone surround" while the filter is active),
   dropped frames (video output; decoder drops when any; late/mistimed

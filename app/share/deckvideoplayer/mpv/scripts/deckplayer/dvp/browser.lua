@@ -556,6 +556,148 @@ function M:mark(entry, watched)
     self:render()
 end
 
+-- Folder marks (D94): a whole folder, show, season or list marked watched
+-- or unwatched. At most MARK_MAX videos at once (resume.json keeps 1000
+-- records and drops the oldest first).
+local MARK_MAX = 500
+-- Server listings with marks kept here, marked one level deep: a DLNA
+-- folder, a list of online videos, a playlist.
+local MARK_LISTINGS = {container = true, list = true, playlist = true}
+
+-- What marking folder entry `e` covers, or nil (not offered): "files" (a
+-- local folder: its videos, subfolders included), "server" (a Plex or
+-- Jellyfin show or season: the server marks its episodes) or "listing"
+-- (the videos listed in it, not in its folders). Never a whole source.
+function M:mark_scope(e)
+    if not e or not e.is_dir or e.source then return nil end
+    if e.server then
+        local backend = self.ctx.servers:for_ref(e.server)
+        if not backend then return nil end
+        if backend.folder_markable and backend.folder_markable(e.server) then return "server" end
+        if backend.LOCAL_STATE and MARK_LISTINGS[e.server.kind] then return "listing" end
+        return nil
+    end
+    if type(e.path) == "string" and e.path:sub(1, 1) == "/" then return "files" end
+    return nil
+end
+
+-- Pure: what the menu calls a folder entry: "show", "season", "list" or
+-- "folder". (A Plex show of one season opens on its episodes: allLeaves.)
+function M.mark_noun(e)
+    local s = e and e.server
+    if not s then return "folder" end
+    if s.kind == "list" or s.kind == "playlist" then return "list" end
+    if s.kind == "seasons" or s.kind == "series_episodes" then return "show" end
+    if s.kind == "episodes" then return tostring(s.key):find("/allLeaves$") and "show" or "season" end
+    return "folder"
+end
+
+-- Marks everything in folder entry `entry` (see mark_scope), after asking.
+function M:mark_folder(entry, watched)
+    local scope = self:mark_scope(entry)
+    if scope == "server" then
+        self:confirm_mark(entry, watched, nil, function() self:mark_server_folder(entry, watched) end)
+    elseif scope == "listing" then
+        local backend = self.ctx.servers:for_ref(entry.server)
+        if entry.server.kind == "playlist" then self.ctx.toast("Getting the videos…") end
+        backend:list(entry.server, function(entries, err)
+            if not entries then
+                self.ctx.toast(err or ("Can't reach the " .. backend.NAME .. " server"))
+                return
+            end
+            local keys = {}
+            for _, e in ipairs(entries) do
+                local key = not e.is_dir and e.server and backend.recent_key(e.server)
+                if key then keys[#keys + 1] = key end
+            end
+            self:confirm_local_marks(entry, watched, keys)
+        end, true)   -- (quiet: online lists don't look for titles)
+    elseif scope == "files" then
+        local done = false
+        local slow = mp.add_timeout(1, function()
+            if not done then self.ctx.toast("Looking for videos…") end
+        end)
+        library.find_videos_async(entry.path, self.cfg, function(paths, err)
+            done = true
+            slow:kill()
+            if not paths then
+                self.ctx.toast(err or "Can't read the folder")
+                return
+            end
+            local keys = {}
+            for _, path in ipairs(paths) do keys[#keys + 1] = self:local_key(path) end
+            self:confirm_local_marks(entry, watched, keys, true)
+        end)
+    end
+end
+
+-- Asks before marking: "Mark 13 videos as watched?" (`count`), or for a
+-- server show or season "Mark this season as watched?".
+function M:confirm_mark(entry, watched, count, action)
+    local what = watched and "watched" or "unwatched"
+    local title = count and string.format("Mark %d video%s as %s?", count, count == 1 and "" or "s", what)
+        or string.format("Mark this %s as %s?", M.mark_noun(entry), what)
+    self.ctx.menu:open({
+        title = title,
+        message = entry.label,
+        style = "center",
+        items = {
+            {label = "Mark as " .. what, action = action},
+            {label = "Cancel", action = function() end},
+        },
+        selected = 1,
+    })
+end
+
+-- Marks resume.json records `keys` (videos of a local folder, a DLNA
+-- folder or a list), after asking. `files`: a local folder (its subfolders
+-- can be marked one at a time).
+function M:confirm_local_marks(entry, watched, keys, files)
+    local noun = M.mark_noun(entry)
+    if #keys == 0 then
+        self.ctx.toast("No videos in this " .. noun)
+        return
+    end
+    if #keys > MARK_MAX then
+        self.ctx.toast(files and string.format("Over %d videos here: mark its folders one at a time", MARK_MAX)
+            or string.format("Over %d videos: too many to mark at once", MARK_MAX))
+        return
+    end
+    self:confirm_mark(entry, watched, #keys, function()
+        local resume = self.ctx.resume
+        for _, key in ipairs(keys) do
+            if watched then resume:mark_watched(key) else resume:mark_unwatched(key) end
+        end
+        resume:flush()
+        self.ctx.toast(string.format("%d video%s marked as %s", #keys, #keys == 1 and "" or "s",
+                                     watched and "watched" or "unwatched"))
+        self:render()
+    end)
+end
+
+-- A Plex or Jellyfin show or season: one request, the server marks its
+-- episodes.
+function M:mark_server_folder(entry, watched)
+    local item = entry.server
+    local backend = self.ctx.servers:for_ref(item)
+    local noun = M.mark_noun(entry)
+    backend:connect(item.machine, function(base, err)
+        if not base then
+            self.ctx.toast(err or ("Can't reach the " .. backend.NAME .. " server"))
+            return
+        end
+        backend:set_watched(item, watched, function(ok)
+            if not ok then
+                self.ctx.toast(backend.NAME .. " didn't accept the change")
+                return
+            end
+            entry.state = watched and {watched = true} or nil
+            self.ctx.toast(noun:sub(1, 1):upper() .. noun:sub(2) .. " marked as " .. (watched and "watched" or "unwatched"))
+            self:render()
+        end)
+    end)
+end
+
 -- Hides a server item from "Continue watching" (also in its other apps),
 -- keeping its progress (Plex only, D55).
 function M:remove_from_continue(entry)
@@ -768,6 +910,17 @@ function M:open_menu()
         if st.watched or st.pos then
             table.insert(items, {label = "Mark as unwatched", action = function() self:mark(cur, false) end})
         end
+    elseif cur and self:mark_scope(cur) then
+        -- A whole folder, show, season or list (D94).
+        local noun = M.mark_noun(cur)
+        if not (cur.state and cur.state.watched) then
+            table.insert(items, {label = "Mark " .. noun .. " as watched", action = function()
+                self:mark_folder(cur, true)
+            end})
+        end
+        table.insert(items, {label = "Mark " .. noun .. " as unwatched", action = function()
+            self:mark_folder(cur, false)
+        end})
     end
     local loc = self:location()
     local cur_backend = cur and self.ctx.servers:for_ref(cur.server)
@@ -1154,7 +1307,26 @@ function M:breadcrumb()
     return table.concat(parts, "  ›  ")
 end
 
--- One list row: icon, name, and progress / watched mark / chevron.
+-- Pure: a video's length in seconds, from its server item (ms: the
+-- server's or site's own figure) or else its progress record (`state`:
+-- resume.json, whole seconds), or nil.
+function M.entry_seconds(e, state)
+    local d = e.server and tonumber(e.server.duration)
+    d = d and d / 1000
+    if not d or d <= 0 then d = state and tonumber(state.duration) end
+    return d and d > 0 and d or nil
+end
+
+-- Pure: the dim text on the right of a video's row (D95): when it was
+-- published (online videos), and its length: "2 weeks ago · 12:34".
+function M.row_meta(seconds, date, now)
+    local parts = {}
+    parts[#parts + 1] = date and util.age_text(date, now) or nil
+    if seconds and seconds > 0 then parts[#parts + 1] = util.format_time(seconds) end
+    return #parts > 0 and table.concat(parts, " · ") or nil
+end
+
+-- One list row: icon, name, and progress / watched mark / length / chevron.
 function M:draw_row(a, e, x0, x1, y, sel)
     local t = ui.theme
     local cy = y + ROW_H / 2
@@ -1198,6 +1370,9 @@ function M:draw_row(a, e, x0, x1, y, sel)
         end
     else
         local r = self:entry_state(e)
+        -- Length (and date) unless a progress bar is shown.
+        local meta = not (r and r.pos and r.pos >= 30)
+            and M.row_meta(M.entry_seconds(e, r), e.date, os.time()) or nil
         if r and r.watched and not r.pos then
             a:icon_check(rx - 12, cy, 24, {color = sel and t.text or t.good, inner = sel and t.accent or t.bg})
             status_w = 34
@@ -1216,6 +1391,11 @@ function M:draw_row(a, e, x0, x1, y, sel)
                 a:text(rx, cy, "Resume " .. label, {size = 18, align = 6, color = sel and t.text or t.subtext})
                 status_w = ui.text_width("Resume " .. label, 18)
             end
+        end
+        if meta then
+            local mx = rx - status_w - (status_w > 0 and 14 or 0)
+            a:text(mx, cy, meta, {size = 18, align = 6, color = sel and t.text or t.subtext})
+            status_w = rx - mx + ui.text_width(meta, 18)
         end
         -- Where a "Recently played" video is (Local, SD Card, Plex…), or
         -- whether a server video is downloaded.

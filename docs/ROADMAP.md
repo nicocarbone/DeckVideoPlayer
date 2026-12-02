@@ -261,6 +261,22 @@ from v0.9.0 by the owner):
   signature refused when tampered with, bundle install switching to the
   remote.
 
+Also in v0.10.0 (asked for by the owner on 2026-12-02; done on `main`,
+tested in headless gamescope, not yet on a Deck):
+
+- **Color range** in the Video menu (D93): Auto / Limited / Full for SDR
+  videos whose range is tagged wrongly (limited video marked full looks
+  grey and dull), remembered per movie or season. Measured first: the
+  colour conversion of old SD video is right.
+- **Mark a folder watched or unwatched** (D94): local folders with their
+  subfolders, Plex and Jellyfin shows and seasons (the server marks the
+  episodes), DLNA folders, `.m3u` lists and playlists one level; at most
+  500 videos at once. Still to try: the server side on a Plex and a
+  Jellyfin show that may change.
+- **Channel, length and date in lists** (D95): "[Channel] Title" in lists
+  that mix channels, and the date and length on the right ("2 weeks
+  ago · 28:01"); lengths for Plex, Jellyfin and DLNA videos too.
+
 ## Next, in this order
 
 1. **Rename library sources**: *Rename…* in the start screen's menu for

@@ -204,7 +204,9 @@ function M.entries_from(container, base, machine, kind)
             end
             e.is_dir = true
             e.path = "plex://" .. machine .. key
-            e.server = {backend = M.ID, machine = machine, key = key, kind = child_kind}
+            -- (rating_key: the whole show or season can be marked, D94.)
+            e.server = {backend = M.ID, machine = machine, key = key, kind = child_kind,
+                        rating_key = tostring(md.ratingKey or ""):match("^%d+$")}
             if md.leafCount and md.viewedLeafCount and md.leafCount > 0 and md.viewedLeafCount >= md.leafCount then
                 e.state = {watched = true}
             end
@@ -804,7 +806,14 @@ function M:report(item, state, time_s, duration_s, sync)
     if sync then http.request_sync(req) else http.request(req, function() end) end
 end
 
--- Marks an item watched/unwatched on the server. cb(ok).
+-- Pure: whether a folder entry's item is a show or season the server can
+-- mark watched as a whole (D94): /:/scrobble takes its rating key.
+function M.folder_markable(ref)
+    return type(ref) == "table" and ref.rating_key ~= nil and (ref.kind == "seasons" or ref.kind == "episodes")
+end
+
+-- Marks an item watched/unwatched on the server (a show or season: all its
+-- episodes). cb(ok).
 function M:set_watched(item, watched, cb, sync)
     local base = self.bases[item.machine]
     local server = self:server(item.machine)

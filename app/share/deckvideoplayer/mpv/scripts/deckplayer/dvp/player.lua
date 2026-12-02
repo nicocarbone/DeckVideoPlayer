@@ -808,6 +808,29 @@ function M:set_quality(item, quality)
     self.ctx.reopen()
 end
 
+-- Pure: the Color range row's value: the choice, Auto with the range the
+-- video is tagged with ("Auto (full)").
+function M.levels_label(choice, tagged)
+    if choice == "auto" or not Looks.LEVEL_LABELS[choice] then
+        return tagged and ("Auto (" .. tagged .. ")") or "Auto"
+    end
+    return Looks.LEVEL_LABELS[choice]
+end
+
+-- Color range chosen in the Video menu (D93): applied, and remembered for
+-- the movie or season like Picture.
+function M:set_levels(value)
+    local looks = self.ctx.looks
+    looks:set_levels(value)
+    self.ctx.videomemory:set("levels", Looks.normalize_levels(value))
+    local tagged = Looks.tagged_levels()
+    if value == "auto" then
+        self.ctx.toast("Color range: as the video says" .. (tagged and (" (" .. tagged .. ")") or ""))
+    else
+        self.ctx.toast("Color range: " .. Looks.LEVEL_LABELS[value]:lower())
+    end
+end
+
 function M:video_items()
     local items = {}
     -- Video tracks only when there is a choice (cover art doesn't count).
@@ -842,8 +865,14 @@ function M:video_items()
             return ZOOM_LABELS[self:zoom_mode()]
         end,
         adjust = function(d) self:set_zoom(cycle(ZOOM_MODES, self:zoom_mode(), d)) end}
-    -- Looks for old SD video (D69): Look, Grain, Clean-up; SDR only.
+    -- Color range (D93): for videos whose range is tagged wrongly. SDR only.
     local looks = self.ctx.looks
+    if looks:available() then
+        items[#items + 1] = {label = "Color range",
+            value = function() return M.levels_label(looks:levels_choice(), Looks.tagged_levels()) end,
+            adjust = function(d) self:set_levels(cycle(Looks.LEVELS, looks:levels_choice(), d)) end}
+    end
+    -- Looks for old SD video (D69): Look, Grain, Clean-up; SDR only.
     if looks:available() == false then
         items[#items + 1] = {label = "Look, grain, clean-up", value = "SDR videos only", disabled = true}
     elseif looks:available() then
@@ -1111,6 +1140,11 @@ function M:info_lines()
     end
     local look = Looks.describe(self.ctx.looks:shown())
     if #look > 0 then add("Look", table.concat(look, " · ")) end
+    if self.ctx.looks:available() and self.ctx.looks:levels_choice() ~= "auto" then
+        local tagged = Looks.tagged_levels()
+        add("Color range", Looks.LEVEL_LABELS[self.ctx.looks:levels_choice()]
+            .. (tagged and (" (the video says " .. tagged .. ")") or ""))
+    end
     local hw = mp.get_property("hwdec-current")
     if hw and hw ~= "" and hw ~= "no" then
         add("Decoder", "Hardware (" .. hw .. ")")

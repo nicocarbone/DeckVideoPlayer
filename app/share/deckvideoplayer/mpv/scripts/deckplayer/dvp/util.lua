@@ -73,6 +73,22 @@ function M.format_time(sec, force_hours)
     return string.format("%d:%02d", m, s)
 end
 
+-- Pure: how long before `now` the time `t` was (os.time values), in the
+-- largest whole unit, as video sites say it: "5 minutes ago", "3 days ago",
+-- "2 weeks ago", "1 year ago". nil for a time not known or still to come.
+local AGES = {{365 * 86400, "year"}, {30 * 86400, "month"}, {7 * 86400, "week"}, {86400, "day"},
+              {3600, "hour"}, {60, "minute"}}
+function M.age_text(t, now)
+    t, now = tonumber(t), tonumber(now)
+    if not t or not now or t > now + 3600 then return nil end
+    local d = math.max(0, now - t)
+    for _, u in ipairs(AGES) do
+        local n = math.floor(d / u[1])
+        if n >= 1 then return string.format("%d %s%s ago", n, u[2], n == 1 and "" or "s") end
+    end
+    return "1 minute ago"
+end
+
 -- Escape text so libass renders it literally (same approach as mpv's osc).
 function M.ass_escape(s)
     s = s:gsub("\\", "\\\239\187\191")

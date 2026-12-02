@@ -9,6 +9,13 @@
 -- videos only: the shaders work on SDR light levels, and old SD video is
 -- what needs them. Everything is file-local (mpv restores the options at
 -- the next file), on top of the user's own mpv.conf shaders and filters.
+--
+-- Also the Video menu's Color range (D93): a video whose range is tagged
+-- wrongly (limited-range video marked full range: grey blacks, dull
+-- colours) is shown with the range chosen, through mpv's `format` filter,
+-- which only changes what the frames are said to be. It is remembered with
+-- the Picture choice (dvp/videomemory.lua), but applied here, because the
+-- filter list is built here. SDR videos only, like the looks.
 
 local utils = require "mp.utils"
 local msg = require "mp.msg"
@@ -50,7 +57,11 @@ M.FILTER_LABEL = "dvp-cleanup"
 -- without this the lavfi graph can't take them and mpv drops the filter.
 -- Software-decoded SD video is yuv420p already (FFmpeg's filters are 8-bit).
 M.FORMAT_LABEL = "dvp-cleanup-format"
-local OUR_FILTERS = {[M.FILTER_LABEL] = true, [M.FORMAT_LABEL] = true}
+-- Color range (D93): "auto" (as the video is tagged), "limited", "full".
+M.LEVELS = {"auto", "limited", "full"}
+M.LEVEL_LABELS = {auto = "Auto", limited = "Limited", full = "Full"}
+M.LEVELS_LABEL = "dvp-levels"
+local OUR_FILTERS = {[M.FILTER_LABEL] = true, [M.FORMAT_LABEL] = true, [M.LEVELS_LABEL] = true}
 local OUR_SHADERS = {[CRT_SHADER] = true, [GRAIN_SHADER] = true}
 -- Our shaders' options: never carried over from the options a file
 -- started with (ISSUES.md XII 1.2), like our shaders and filters.
@@ -111,12 +122,19 @@ function M.normalize(value)
     return any and out or nil
 end
 
+-- Pure: a remembered Color range: "limited" or "full", else nil (Auto).
+function M.normalize_levels(v)
+    if v == "limited" or v == "full" then return v end
+    return nil
+end
+
 -- Pure: the file-local option values for `choice` (a table, missing
 -- settings off), on top of `base` (the options at the start of the file:
 -- {shaders = list, opts = map, vf = list, deband = "yes"/"no",
 -- iterations = string}). `lines`: the video's visible lines (CRT);
--- `screen_h`: the window's height in pixels (the CRT mask's size).
-function M.option_values(choice, base, lines, screen_h)
+-- `screen_h`: the window's height in pixels (the CRT mask's size);
+-- `levels`: a Color range to impose ("limited", "full"), or nil.
+function M.option_values(choice, base, lines, screen_h, levels)
     choice = choice or {}
     -- (opts marked as a map for mpv: an empty Lua table would be a list.)
     local shaders, opts = {}, setmetatable({}, {type = "MAP"})
@@ -127,6 +145,12 @@ function M.option_values(choice, base, lines, screen_h)
         if not OUR_OPTS[k] then opts[k] = v end
     end
     local vf = {}
+    -- The range first: every filter after it (and the renderer) reads the
+    -- frames with it.
+    levels = M.normalize_levels(levels)
+    if levels then
+        vf[1] = {name = "format", label = M.LEVELS_LABEL, enabled = true, params = {colorlevels = levels}}
+    end
     for _, f in ipairs(base.vf or {}) do
         if not OUR_FILTERS[f.label] then vf[#vf + 1] = f end
     end
@@ -224,10 +248,12 @@ function M:save()
 end
 
 -- A new file: its remembered choice (applied once the video is known to
--- be SDR). The options before any look are read now (mpv has restored the
--- previous file's file-local values).
-function M:start(key)
+-- be SDR), and its remembered Color range (`levels`, from
+-- dvp/videomemory.lua). The options before any look are read now (mpv has
+-- restored the previous file's file-local values).
+function M:start(key, levels)
     self.key = key
+    self.levels = M.normalize_levels(levels)
     local saved = key and self.saved[key] or {}
     self.current = {}
     for _, s in ipairs(M.SETTINGS) do self.current[s] = saved[s] or "off" end
@@ -273,7 +299,7 @@ end
 function M:apply()
     if not self.base then return end
     local values = M.option_values(M.effective(self.current, self.sdr, self.sd), self.base, self.lines,
-                                   self.screen_h)
+                                   self.screen_h, self.sdr and self.levels or nil)
     for _, name in ipairs({"deband", "deband-iterations", "vf", "glsl-shaders", "glsl-shader-opts"}) do
         local value = values[name]
         local key = M.serialize(value)
@@ -296,6 +322,25 @@ function M:set(setting, value)
         self.saved[self.key] = M.normalize(self.current)
         self:save()
     end
+end
+
+-- The Color range chosen in the Video menu ("auto", "limited", "full"):
+-- applied now; the caller remembers it.
+function M:set_levels(value)
+    self.levels = M.normalize_levels(value)
+    self:apply()
+end
+
+-- The Color range shown: "auto", "limited" or "full".
+function M:levels_choice()
+    return self.levels or "auto"
+end
+
+-- The range the video is tagged with ("limited", "full"), before any
+-- filter, or nil while unknown.
+function M.tagged_levels()
+    local v = mp.get_property("video-dec-params/colorlevels")
+    return (v == "limited" or v == "full") and v or nil
 end
 
 -- The choice on screen (all off for an HDR video, no clean-up for HD).

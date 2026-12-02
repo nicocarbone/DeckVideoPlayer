@@ -800,8 +800,16 @@ function M:report(item, state, time_s, duration_s, sync)
     if sync then http.request_sync(req) else http.request(req, function() end) end
 end
 
+-- Pure: whether a folder entry's item is a series or season the server
+-- can mark watched as a whole (D94; Jellyfin marks a folder's videos).
+-- Never a library or other folder.
+local MARKABLE = {seasons = true, series_episodes = true, episodes = true}
+function M.folder_markable(ref)
+    return type(ref) == "table" and MARKABLE[ref.kind] == true and M.safe_id(ref.key)
+end
+
 -- Marks an item watched/unwatched on the server (unwatched also clears
--- the position). cb(ok).
+-- the position; a series or season: all its episodes). cb(ok).
 function M:set_watched(item, watched, cb, sync)
     local base = self.bases[item.machine]
     local server = self:server(item.machine)

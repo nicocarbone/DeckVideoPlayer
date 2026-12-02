@@ -37,8 +37,9 @@ library artwork).
 - Audio / subtitle track selection, subtitle size/brightness/position/delay, audio
   delay, picture modes (including cropping black bars stored in the video),
   playback info panel.
-- **Resume playback** per file, watched markers, recently played list,
-  auto-play next video in the folder.
+- **Resume playback** per file, watched markers (also for a whole folder,
+  show or season at once), recently played list, auto-play next video in
+  the folder.
 - **Your choices remembered** per movie or season: subtitle track, size,
   brightness and position (delay per video), Picture and HDR choices. Can
   be turned off in `config.ini`.
@@ -59,9 +60,10 @@ library artwork).
   routers) and play their videos; progress and *Recently played* are
   kept on the device.
 - **Online videos**: lists of links (a `.m3u` file in a library folder)
-  with YouTube videos, playlists and channels, other sites' videos or
-  video files, played with yt-dlp in HDR and surround when the video has
-  them, and downloadable for offline viewing
+  with YouTube videos, playlists and channels (with each video's channel,
+  length and date), other sites' videos or video files, played with
+  yt-dlp in HDR and surround when the video has them, and downloadable
+  for offline viewing
   ([guide](docs/INSTALL.md#online-videos)).
 - **Network shares** (SMB): a NAS or PC share mounted by SteamOS plays
   like a local folder; a share that is asleep never freezes the app
@@ -73,6 +75,8 @@ library artwork).
   is deinterlaced to a frame per field, and *Menu → Video* offers a CRT
   look (scanlines), film grain and, for SD videos, a clean-up of
   compression blocks and banding, remembered per folder or show.
+  *Color range* fixes videos whose file says the wrong range (grey
+  blacks, dull colours).
 - **Download subtitles** from OpenSubtitles.com from the subtitle menu
   (needs your own free API key in `config.ini`: see
   [docs/INSTALL.md](docs/INSTALL.md#online-subtitles-opensubtitles)).

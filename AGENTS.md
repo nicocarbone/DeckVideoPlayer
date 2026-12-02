@@ -256,6 +256,12 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   from 2026-11-23) broke v0.9.4's yt-dlp 2026.10.26 ("No playable
   format": its challenge solving failed, yt-dlp issue 18123): a bundled
   yt-dlp can stop working at any time, so release its updates soon.
+- On `main` for v0.10.0, not released (2026-12-02): *Color range* in the
+  Video menu (D93, `dvp/looks.lua` builds its filter), marking a whole
+  folder, show, season or list watched (D94), and channel, length and
+  date in lists (D95). Tested in headless gamescope, not yet on a Deck;
+  Plex and Jellyfin folder marks only read-only so far. `.dev/bin/yt-dlp`
+  is now 2026.11.23 (checksum as in the manifest), so dev runs play YouTube.
 - Planned: see `docs/ROADMAP.md`. Next, in order: rename library sources
   (the UI's first text field), in-app SMB (libsmb2 helper), NFS,
   copies from network shares, next episode from *Continue watching*.
