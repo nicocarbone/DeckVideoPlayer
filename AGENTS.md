@@ -76,7 +76,7 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   tests: `dev-run.sh` and `headless-run.sh` use `.dev/`;
   `steam_shortcut.py` should be tested against a fake `HOME`.
 
-## Current state (2026-12-02, v0.10.1)
+## Current state (2026-12-03, v0.10.2)
 
 - v0.1.0: local folders + removable media, resume, watched markers,
   refresh-rate matching, HDR passthrough, track menus, Flatpak + SteamOS
@@ -283,6 +283,14 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   patch). Reproduced and checked in headless gamescope with a virtual
   controller (`tools/virtual-gamepad.c`, `GAMEPAD_TRACE`); the owner
   tried the test build on a Deck.
+- v0.10.2 (2026-12-03, D99): YouTube playlists and channels in a list
+  show the date of their newest video and a dot with how many came since
+  each was last opened, from YouTube's feeds (`feeds/videos.xml`, one
+  small curl request each, four at a time, at most every 30 minutes,
+  `feeds` in `online.json`); a channel linked by name gets its id from
+  yt-dlp once. `[online] check_new_videos` turns it off. Tested in
+  headless gamescope and the Flatpak with real YouTube; the owner tried
+  the test build on a Deck.
 - Planned: see `docs/ROADMAP.md`. Next, in order: rename library sources
   (the UI's first text field), in-app SMB (libsmb2 helper), NFS,
   copies from network shares, next episode from *Continue watching*.

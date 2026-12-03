@@ -60,6 +60,11 @@
   <url type="donation">https://ko-fi.com/nicocarbone</url>
   <releases>
     <!-- Set the date when tagging the release (docs/DEVELOPMENT.md §7). -->
+    <release version="0.10.2" date="2026-12-03">
+      <description>
+        <p>YouTube playlists and channels in a list show when their newest video was published, and a dot with how many came since you last opened them.</p>
+      </description>
+    </release>
     <release version="0.10.1" date="2026-12-02">
       <description>
         <p>The left stick moves lists one line per flick: quick flicks no longer skip lines.</p>

@@ -3359,5 +3359,6 @@ part (the right stick) is noted as expected.
   (one yt-dlp run for both ids; none in the next session, six feed
   requests); with seen videos removed from `online.json`, rows showed
   "2 new", "15+ new" and "1 new" with the dot, and opening one cleared
-  it, also in the Flatpak (first test build). Screenshots at 1280×800 and
-  3840×2160.
+  it, also in the Flatpak (first test build; the second one looked up
+  both ids with nothing opened). Screenshots at 1280×800 and 3840×2160.
+  The owner tried the second test build on a Deck before v0.10.2.
