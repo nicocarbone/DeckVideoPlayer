@@ -1,12 +1,138 @@
 # Code Audit: Findings & Optimization Opportunities
 
-**Status review (2026-12-02, after v0.10.0):** every finding in Parts I–XVI was checked
+**Status review (2026-12-03, after v0.10.2):** every finding in Parts I–XVII was checked
 against the code. Each has a **Status** line: *Solved*, *Partly solved*
 (the rest declined, with the reason), *Not solved (declined)* with the
 reason, *Accepted (by design)*, or *Not a bug* (the finding doesn't match the code). The reasoning for each part is in
 `docs/DECISIONS.md` (Part I: D20–D26, II: D35, III: D39, IV: D40, V: D45,
 VI: D49, VII: D53, VIII: D59, IX: D68, X: D70, XI: D78, XII: D80, XIII: D85,
-XIV: D92, XV: D96, XVI: D98).
+XIV: D92, XV: D96, XVI: D98, XVII: D101).
+
+---
+
+# Part XVII — v0.10.1–v0.10.3 Audit: Four-Way Sticks, YouTube New-Video Feeds & Date Sorting (2026-12-03)
+
+All `1327` Lua checks, `30` Python tests, and `25` C gamepad checks in `tests/run.sh` pass. Commits since `d9516e5` — **`v0.10.1`** (`D98`: four-way sticks & virtual controller harness fixes), **`v0.10.2`** (`D99`: YouTube Atom feeds & channel ID lookup), and **`v0.10.3`** (`D100`, unreleased `e193e5b`: sorting online lists by date & first-row cursor rule) — were audited and empirically verified in C and under `mpv`:
+* **mpv gamepad patch (`v0.10.1`, `D98`, `packaging/flatpak/patches/mpv-gamepad-axes.patch`):** Applies cleanly with zero fuzz (`patch --fuzz=0 -p1`) to mpv `v0.41.0`'s `input/sdl_gamepad.c`. Exhaustive C grid testing of `analog_key()` across `2,880` stick states and `48` trigger states confirms **0 non-idempotent transitions** (impossible to oscillate on constant input), safe `INT16_MIN` (`-32768`) handling in `int`, clean `if (!p->controller)` + axis bounds guards, `release_axes()` on both disconnect and thread exit, and `_Static_assert` validation of `-1` sentinels. No bugs found in the mpv patch itself.
+* **Security & vulnerability check:** No new SSRF, command-injection, or secret-handling issues found. `Online.feed_query` restricts playlist IDs to `^[%w_%-]+$` and channel IDs to `^UC[%w_%-]+$` against hardcoded `M.FEED_BASE = "https://www.youtube.com/feeds/videos.xml?"`, with no cookies, no redirects (`follow = nil`), and a 1 MB `max_size` cap. `check_feeds` passes `"--"` before canonicalized `https://www.youtube.com/...` URLs in `yt-dlp`. `Online.parse_feed` is safe against XML-escaped video descriptions, and `library.sort_list` satisfies strict weak ordering.
+
+Below are the verified bugs, reliability issues, and optimization opportunities found across `v0.10.1`–`v0.10.3`.
+
+---
+
+## 1. Online List Date Sorting & Menu Interaction (`v0.10.3`, `D100`: `dvp/browser.lua`, `dvp/online.lua`, `dvp/library.lua`)
+
+### 1.1. `dvp/browser.lua`: Re-sorting while the Menu is open on row 1 (via *Sort by* or arriving feeds in `entries_changed()`) swaps row 1 behind the Menu while its actions stay bound to the old entry
+
+* **Severity:** Medium (Bug / UX)
+* **Location:**
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/browser.lua` (`M:entries_changed` lines 298–305, `M:toggle_sort` lines 544–569, `M:open_menu` lines 1003–1092)
+* **Problem:** Verified in `mpv`: `open_menu()` captures `local cur = self.entries[self.selected]` once (line 1026) and binds all item-specific menu actions (*Mark as watched*, *Mark list as watched*, *Video info*, *Download*, *Delete from this device…*) to that `cur` closure. Before D100, `toggle_sort()` always followed `cur`, so `self.entries[self.selected]` stayed `cur`. With D100's new first-row rule (`local cur = self.selected > 1 and self.entries[self.selected]` at lines 300 and 553), two paths now silently swap row 1 underneath an open Menu:
+  1. **Toggling *Sort by* inside the Menu on row 1 (folders and online lists):** Adjusting item 1 (*Sort by*) calls `self:toggle_sort()`, re-sorting `self.entries` in place while keeping `self.selected = 1`. Visually, row 1 behind the side menu now highlights a different entry (`Beta`), but choosing *Mark as watched*, *Video info*, or *Download* acts immediately (with no confirmation dialog) on the old row 1 (`Alpha`).
+  2. **Feeds arriving while the Menu is open on row 1 (`list_sort = date`):** `online.on_titles()` calls `browser:entries_changed()`, which re-sorts `self.entries` in place while keeping `self.selected = 1`. Row 1 behind the Menu shifts to the newly arrived channel (`Chan B`), while clicking *Mark list as watched* or *Download all videos* operates on `Chan A`.
+* **Suggested Fix:**
+  * In `entries_changed()`: if `self.ctx.menu:is_open()`, defer re-sorting until `menu_closed()` (mirroring `downloads_changed()`'s `self.downloads_stale` pattern at lines 981–984 and 999), or follow `self.entries[self.selected]` even on row 1 while a menu is open.
+  * In `open_menu()`'s *Sort by* `adjust` handler (line 1010): either close/reopen the menu (refreshing its `cur`-bound items via `menu:update`) after `toggle_sort()`, or keep `toggle_sort()` following `cur` when invoked while a menu is open.
+
+> **Status: Solved** (D101), in the unreleased D100 code. Both paths confirmed in the code: the first-row rule moved another entry under a menu whose rows act on the one it opened on. Dates arriving under a menu (any menu over the library: Video info and dialogs too) now wait, with `order_stale`, until `menu_closed()`, which sorts with the first-row rule. *Sort by* in the menu follows its entry, as before D100; the first-row rule is for Y pressed in the list. Unit-tested; removing either part fails a check.
+
+---
+
+### 1.2. `dvp/online.lua` & `dvp/library.lua`: Upcoming premieres / scheduled livestreams with future `release_timestamp` display no date yet sort above all published videos
+
+* **Severity:** Low–Medium (Bug / Consistency)
+* **Location:**
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/online.lua` (`M.info_date` line 512, `M:entry_for` line 964)
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/library.lua` (`M.sort_list` lines 363–375)
+* **Problem:** Verified in `mpv`: `util.age_text` (`dvp/util.lua:83`), `Online.feed_news` (`dvp/online.lua:691–704`), and `Online:opened` (`dvp/online.lua:1172`) all explicitly ignore future timestamps (`> now + 3600`). However, `M.info_date` falls back to `j.release_timestamp` (which `yt-dlp` sets to a future Unix timestamp for scheduled livestreams and premieres), and `M:entry_for` puts it verbatim in `e.date`. In `browser:draw_row`, `util.age_text` returns `nil` (so the row displays no date), yet `library.sort_list(entries, "date")` compares raw `e.date` values — sorting unplayable upcoming streams/premieres **first**, above every published video (contrary to D100's rule that entries showing no date come after dated ones).
+* **Suggested Fix:** Suppress future dates (`> self.clock() + 3600`) when setting `e.date` in `M:entry_for` (or ignore `date > now + 3600` in `M:entry_for` / `sort_list`), matching `util.age_text`, `feed_news`, and `opened`.
+
+> **Status: Solved** (D101). `entry_for` drops a date more than an hour ahead, as `util.age_text`, `feed_news` and `opened` already did: an upcoming premiere or stream shows no date and sorts with the undated entries, after the others in list order. Unit-tested.
+
+---
+
+## 2. YouTube New-Video Feeds & Channel Lookups (`v0.10.2`, `D99`: `dvp/online.lua`)
+
+### 2.1. `dvp/online.lua`: `check_feeds` (and `fetch_titles`) fire stale `on_titles()` calls and unkilled redraw timers after `stop_titles()`
+
+* **Severity:** Medium (Bug / Lifecycle)
+* **Location:**
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/online.lua` (`M:check_feeds` `settle` lines 1264–1272, `show` lines 1273–1282; `M:fetch_titles` `show` lines 1430–1437, `done` lines 1438–1448; `M:stop_titles` lines 1511–1514)
+* **Problem:** Verified in `mpv`: `stop_titles()` increments `self.feeds_run` and `self.titles_run` when the user leaves a list (opening a channel, going back, switching lists, or reloading), which prevents *new* requests from starting — but:
+  1. Any already-scheduled `TITLES_SHOW` (0.5 s) `redraw` timer is not killed by `stop_titles()`, and its callback does not check `run == self.feeds_run` (or `self.titles_run`), so it fires `self.on_titles()` onto whatever screen/listing the browser is now showing.
+  2. In-flight `feed_request` / `ytdlp` callbacks from the abandoned run still call `show()` (scheduling another `redraw` timer) and `settle()` / `done()` (calling `self.on_titles()` again) even when `run ~= self.feeds_run` / `self.titles_run`.
+  With D100, `on_titles()` now runs `browser:entries_changed()`, so stale callbacks from List A trigger unnecessary re-sorts and re-renders on List B or an opened channel.
+* **Suggested Fix:** Guard `show()`, the `redraw` timer callback, and the `self.on_titles()` call in `settle()` / `done()` with `if run == self.feeds_run` (and `if run == self.titles_run` in `fetch_titles`), while still allowing `self:save()` in `settle()` / `done()` so already-completed fetches aren't lost.
+
+> **Status: Solved** (D101), as suggested. The rows of a list left are never on screen again (`cancel_listing` stops the runs, and every listing builds new entries), so a stopped run saves what it learnt and draws nothing: no timer is started, a pending one draws nothing, and `settle()` / `done()` don't call `on_titles`. The harm was small (a redraw, and with D100 a re-sort of the listing shown, which its own dates hadn't changed), but it is gone. Unit-tested, the 0.5 s timers through a stubbed `mp.add_timeout`.
+
+---
+
+### 2.2. `dvp/online.lua`: Transient offline / network failures suppress feed checks for 30 minutes and channel ID lookups for the entire session
+
+* **Severity:** Medium (Reliability / UX)
+* **Location:**
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/online.lua` (`M:check_feeds` lines 1288–1297, 1316–1333)
+* **Problem:** Verified in `mpv`:
+  1. `self.feeds_asked[job.key] = self.clock()` is recorded before `feed_request` runs (line 1288) and is never cleared when the request fails with a transport/network error (`code == nil`, e.g., curl exit 6/7/28 when waking a Steam Deck from sleep before Wi-Fi reconnects, or `code >= 500`). Reopening the list 10 seconds later once Wi-Fi is up skips all failed feeds for the next 30 minutes unless the user manually runs *Menu → Reload library*.
+  2. Similarly, `self.ids_asked[item.key] = true` is set before `yt-dlp` runs (line 1316) and never cleared when `yt-dlp` exits non-zero with a retryable network error (`M.error_text(res.stderr)` returns `retry == true`) and returns no lines for that channel — suppressing named-channel lookups for the **entire session** (even past 30 minutes).
+* **Suggested Fix:** Keep the 30-minute / per-session suppression for definitive HTTP responses (like `404` / `403` on private/deleted playlists or channels that returned no `UC…` id on a healthy run), but clear `self.feeds_asked[job.key]` on transport/server errors (`code == nil` or `code == 429` or `code >= 500`) and clear `self.ids_asked[item.key]` for unresolved items when `yt-dlp` fails with a retryable network error (`select(2, M.error_text(res.stderr)) == true`).
+
+> **Status: Solved** (D101), except 429. A feed with no answer (`code == nil`) or a server error (5xx) is asked again the next time the list is shown; an answer, also 404 and 429, waits 30 minutes as before (being told to slow down is the one case where asking again at once would make things worse). Channels a yt-dlp lookup failed on with a connection error are asked again the next time too. Also, since every list shown would now try again: curl's "no internet connection" or "cannot connect" stops the run's other feed requests, and a lookup failed that way stops its other lookups; they wait for the next time the list is shown (a timeout or a server error doesn't stop the rest). Unit-tested.
+
+---
+
+### 2.3. `dvp/online.lua`: Newly learned `rec.channel` IDs lack `rec.t` and are immediately evicted on `save()` when `feeds` exceeds `FEEDS_MAX` (500)
+
+* **Severity:** Low–Medium (Bug / Data Loss at Cap)
+* **Location:**
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/online.lua` (`M:save` lines 801–808, `M:list_playlist` line 1078, `M:check_feeds` line 1326)
+* **Problem:** Verified in `mpv`: `M:check_feeds` sets `self:feed_record(item.key).channel = id` (line 1326) and `M:list_playlist` sets `self:feed_record(url).channel = listing.channel_id` (line 1078) without setting `rec.t = self.clock()`. If the subsequent feed request fails or the user leaves the list before it finishes (or `list_playlist` ran with `quiet = true` for a download/folder mark), `rec.t` stays `nil`. In `M:save()`, `tonumber(rec.t) or 0` sorts it as the oldest entry (`0`) and immediately evicts the freshly discovered channel ID whenever `#lists > FEEDS_MAX` (500).
+* **Suggested Fix:** Set `rec.t = self.clock()` alongside `rec.channel = id` in both `check_feeds` and `list_playlist`.
+
+> **Status: Solved** (D101), as suggested. Only mattered past 500 lists. Unit-tested, including a quiet listing (a download or folder mark), where nothing else sets `t`.
+
+---
+
+### 2.4. `dvp/online.lua`: Optimization & minor parsing notes (`settle()` disk writes, duplicate multi-tab channel lookups, `iso_time` strictness)
+
+* **Severity:** Low (Optimization / Minor Robustness)
+* **Location:**
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/online.lua` (`M.iso_time` lines 616–636, `M:check_feeds` lines 1255–1272 & 1303–1338, `M:fetch_titles` lines 1438–1448)
+* **Notes:**
+  1. **Unconditional `online.json` rewrite & redraw when nothing changed:** `check_feeds:settle()` (line 1270) and `fetch_titles:done()` (line 1445) call `self:save()` (atomic temp-file write + rename) and `self.on_titles()` even when every request failed (e.g., offline or private playlists) and `self.data` was untouched. Tracking a `dirty` boolean avoids unnecessary disk writes and OSD redraws.
+  2. **Duplicate `yt-dlp` lookups across tabs of the same named channel:** Verified in `mpv`: if a `.m3u` list includes `/@SameChan/videos`, `/@SameChan/shorts`, and `/@SameChan/streams`, `check_feeds` stores `channel` per tab URL and sends all 3 URLs to `yt-dlp` separately instead of deduplicating by channel base (`/@SameChan`) or reusing an already-known ID from a sibling tab.
+  3. **`M.iso_time` minor strictness:** Verified in `mpv`: `%.?%d*` accepts trailing digits without a decimal point (`"2026-12-02T22:16:05999Z"`), timezone offsets aren't range-checked (`"+99:99"` is accepted), lowercase `"z"` returns `nil`, and invalid calendar days like `"2026-02-31T00:00:00Z"` roll over into March. Harmless for YouTube's well-formed RFC 3339 timestamps, easy to tighten if desired.
+
+> **Status: Partly solved** (D101). (1) Solved: a run that learnt nothing (all failed, or nothing answered) neither saves `online.json` nor redraws, in `check_feeds` and `fetch_titles`; unit-tested. (2) Not solved (declined): a channel's id is looked up once ever and kept, and tabs of one channel in a list go in the same yt-dlp run, so sharing it would save a page or two once. (3) Not solved (declined): the times come from YouTube's feeds, which are well-formed; a malformed one would at worst misdate a row.
+
+---
+
+## 3. Virtual Gamepad Test Harness (`v0.10.1`, `D98`, Dev-Only)
+
+### 3.1. `tools/virtual-gamepad.c` & `tools/mpv-ipc.py`: Non-atomic `FILE.done` write race and unreported attach/thread failures
+
+* **Severity:** Low (Test Tool Reliability)
+* **Location:**
+  * `tools/virtual-gamepad.c` (`finish` lines 53–66, `SDL_InitSubSystem` lines 148–156)
+  * `tools/mpv-ipc.py` (`run_steps` `gamepad:` lines 129–138)
+* **Problem:**
+  1. `finish()` writes directly to `FILE.done` via `fopen(done, "w")` + `fprintf` + `fclose`. Because `mpv-ipc.py` polls `os.path.exists(go + ".done")` every 50 ms and immediately opens and reads it, observing `FILE.done` between `fopen()` and `fclose()` reads `""`, failing the step with `FAILED: gamepad: `.
+  2. If `SDL_JoystickAttachVirtualEx(&desc)` fails (`vindex < 0`) or `pthread_create()` fails in `SDL_InitSubSystem`, `finish()` is never called, leaving `mpv-ipc.py` waiting out its full 60 s timeout.
+* **Suggested Fix:** Write to `<done>.tmp`, `fclose()`, and `rename()` atomically to `<done>` in `finish()`, and call `finish(getenv("DVP_GAMEPAD_GO"), ...)` if virtual attach or `pthread_create` fails.
+
+> **Status: Solved** (D101), as suggested. The replay of `wobble 3` still ends `ok`, and a deleted trace fails the step with its message about 5 s in.
+
+---
+
+## 4. v0.10.1–v0.10.3 (Part XVII) Summary Checklist
+
+- [x] **Menu + Row-1 Re-sort (`dvp/browser.lua`):** Defer `entries_changed()` re-sorting (or follow `cur`) while a menu is open, and refresh or follow `cur` when *Sort by* is toggled from inside `open_menu()` on row 1.
+- [x] **Future Premiere/Stream Dates (`dvp/online.lua` / `dvp/library.lua`):** Suppress future timestamps (`> now + 3600`) in `entry_for` (or `sort_list`) so undated upcoming streams/premieres don't sort above published videos.
+- [x] **Stale Feed/Title Callbacks (`dvp/online.lua`):** Guard `show()`, the `TITLES_SHOW` redraw timer, and `on_titles()` in `settle()` / `done()` against `run ~= self.feeds_run` / `self.titles_run`.
+- [x] **Offline/Transient Retry Poisoning (`dvp/online.lua`):** (429 still waits: D101) Clear `feeds_asked[key]` on network/5xx/429 errors and `ids_asked[key]` on retryable `yt-dlp` network errors so waking from sleep offline doesn't block updates for 30 min / the whole session.
+- [x] **`rec.t` on Channel ID Discovery (`dvp/online.lua`):** Set `rec.t = self.clock()` whenever `rec.channel` is saved in `check_feeds` and `list_playlist`.
+- [x] **Optimizations & Hygiene (`dvp/online.lua`, `tools/virtual-gamepad.c`):** (sharing ids across tabs declined: D101) Skip `save()`/`on_titles()` in `settle()`/`done()` when nothing changed, optionally share looked-up `channel` IDs across tabs of the same channel, and write `FILE.done` atomically via `rename()` in `tools/virtual-gamepad.c`.
 
 ---
 

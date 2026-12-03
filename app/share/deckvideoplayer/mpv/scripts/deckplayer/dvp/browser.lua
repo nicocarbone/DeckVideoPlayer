@@ -294,12 +294,18 @@ end
 -- Titles, dates or new videos arrived for the entries shown (main.lua,
 -- from dvp/online.lua): sorted by date, rows move to their places (D100).
 -- The cursor stays on the first row if it was there (nothing chosen yet),
--- else on its entry.
+-- else on its entry. Not under a menu: its rows act on the entry selected
+-- when it opened, so they move once it closes (ISSUES.md XVII 1.1, D101).
 function M:entries_changed()
-    if not self.loading and self:online_listing() and self.list_sort == "date" then
-        local cur = self.selected > 1 and self.entries[self.selected]
-        self:sort_entries()
-        if cur then self:select_path(cur.path) end
+    if self.ctx.menu:is_open() then
+        self.order_stale = true
+    else
+        self.order_stale = nil
+        if not self.loading and self:online_listing() and self.list_sort == "date" then
+            local cur = self.selected > 1 and self.entries[self.selected]
+            self:sort_entries()
+            if cur then self:select_path(cur.path) end
+        end
     end
     self:render()
 end
@@ -549,8 +555,10 @@ function M:toggle_sort()
         self.sort = self.sort == "name" and "date" or "name"
     end
     -- The cursor follows its entry, unless on the first row: then it stays
-    -- there, on what now comes first (D100).
-    local cur = self.selected > 1 and self.entries[self.selected]
+    -- there, on what now comes first (D100). From the menu (Sort by) it
+    -- follows: the menu's rows act on that entry (ISSUES.md XVII 1.1).
+    local top = self.selected == 1 and not self.ctx.menu:is_open()
+    local cur = not top and self.entries[self.selected]
     if self.loading then
         -- The listing on its way is sorted with the new order when it lands.
         if cur then self.after_load = function() self:select_path(cur.path) end end
@@ -996,6 +1004,7 @@ end
 
 -- The last menu over the library was closed.
 function M:menu_closed()
+    if self.order_stale then self:entries_changed() end   -- (dates came meanwhile)
     if self.downloads_stale then return self:downloads_changed() end
     self:render()   -- the selected entry may scroll again
 end

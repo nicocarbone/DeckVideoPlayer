@@ -958,10 +958,13 @@ function M:entry_for(link, list_path, list_name, pos)
                   duration = duration and duration * 1000}   -- ms, as Plex
     local play = M.play_path(link.url)
     self.items[play] = item
+    -- (An upcoming premiere or live stream, dated when it starts: no date
+    -- shown, util.age_text, and none to sort by, ISSUES.md XVII 1.2.)
+    local date = cached.exact and tonumber(cached.date) or link.date or tonumber(cached.date)
+    if date and date > self.clock() + 3600 then date = nil end
     -- (A downloaded copy is found by item_for through its download.)
     return {label = label, name = label, is_dir = false, path = self:downloaded(item) or play, pos = pos,
-            server = item, state = self:state_of(item),
-            date = cached.exact and tonumber(cached.date) or link.date or tonumber(cached.date)}
+            server = item, state = self:state_of(item), date = date}
 end
 
 -- Downloads that finished (or were deleted) since the entries were made:
@@ -1075,7 +1078,8 @@ function M:list_playlist(loc, cb, quiet)
         end
         -- (A channel known by name: its id gives its feed, D99.)
         if listing.channel_id and not M.feed_query(url) and M.feed_query(url, listing.channel_id) then
-            self:feed_record(url).channel = listing.channel_id
+            local rec = self:feed_record(url)
+            rec.channel, rec.t = listing.channel_id, self.clock()
         end
         self:keep_listing(url, listing)
         show(listing, true)
@@ -1261,27 +1265,35 @@ function M:check_feeds(entries)
     end
     local feeds_busy, runs_busy, redraw = 0, 0, nil
     local next_feed, next_batch = 0, 1
+    -- `changed`: something learnt, to save and show (else neither).
+    -- `offline`: no connection; `ids_failed`: a lookup failed on the way.
+    -- The rest waits for the next time the list is shown (ISSUES.md XVII
+    -- 2.2, D101).
+    local changed, offline, ids_failed = false, false, false
     local function settle()
         if feeds_busy > 0 or runs_busy > 0 then return end
         if redraw then
             redraw:kill()
             redraw = nil
         end
+        if not changed then return end
         self:save()
-        if self.on_titles then self.on_titles() end
+        -- (Not once the list is left: its rows are gone, XVII 2.1.)
+        if run == self.feeds_run and self.on_titles then self.on_titles() end
     end
     local function show(key)
+        changed = true
         for _, e in ipairs(entries) do
             if e.is_dir and e.path == key then self:feed_fields(e) end
         end
-        if redraw or not self.on_titles then return end
+        if redraw or run ~= self.feeds_run or not self.on_titles then return end
         redraw = mp.add_timeout(TITLES_SHOW, function()
             redraw = nil
-            self.on_titles()
+            if run == self.feeds_run then self.on_titles() end
         end)
     end
     local function ask()
-        while run == self.feeds_run and feeds_busy < FEED_JOBS and next_feed < #todo do
+        while run == self.feeds_run and not offline and feeds_busy < FEED_JOBS and next_feed < #todo do
             next_feed = next_feed + 1
             local job = todo[next_feed]
             feeds_busy = feeds_busy + 1
@@ -1294,6 +1306,14 @@ function M:check_feeds(entries)
                     show(job.key)
                 else
                     msg.verbose("online: no feed for " .. job.key .. " (" .. tostring(code or body) .. ")")
+                    -- No answer or a server error: asked again the next time
+                    -- the list is shown (an answer, also "not found" or "too
+                    -- many requests", waits LISTING_KEEP). No connection at
+                    -- all: neither is the rest asked now.
+                    if code == nil or code >= 500 then self.feeds_asked[job.key] = nil end
+                    if code == nil and (body == http.CURL_ERRORS[6] or body == http.CURL_ERRORS[7]) then
+                        offline = true
+                    end
                 end
                 ask()
                 settle()
@@ -1301,7 +1321,7 @@ function M:check_feeds(entries)
         end
     end
     local function look_up()
-        if run ~= self.feeds_run or next_batch > #lookup then return end
+        if run ~= self.feeds_run or offline or ids_failed or next_batch > #lookup then return end
         local first = next_batch
         next_batch = next_batch + BATCH
         -- (Flat, one entry: the channel's page only, no video's.)
@@ -1323,13 +1343,23 @@ function M:check_feeds(entries)
                 local item = url and (asked[url] or asked[M.canonical(url)])
                 if item and id:match("^UC[%w_%-]+$") then
                     asked[item.key] = nil
-                    self:feed_record(item.key).channel = id
+                    -- (`t`: in use, not the first pruned, XVII 2.3.)
+                    local rec = self:feed_record(item.key)
+                    rec.channel, rec.t = id, self.clock()
+                    changed = true
                     if item.untitled and title ~= "NA" and title ~= "" then
                         self:learned(item.key, title, channel ~= "NA" and channel or nil, entries)
                         show(item.key)
                     end
                     queue(item.key)
                 end
+            end
+            -- Not looked up because the connection failed: asked again the
+            -- next time the list is shown (not only next session), and the
+            -- other lookups wait for it (XVII 2.2).
+            if res.status ~= 0 and select(2, M.error_text(res.stderr)) then
+                for key in pairs(asked) do self.ids_asked[key] = nil end
+                ids_failed = true
             end
             ask()
             look_up()
@@ -1426,11 +1456,16 @@ function M:fetch_titles(entries)
             end
         end
     end
-    local pending, redraw = 0, nil
+    -- (`changed`: something learnt, to save and show, else neither; and
+    -- nothing shown once the list is left: its rows are gone. ISSUES.md
+    -- XVII 2.1, 2.4, D101.)
+    local pending, redraw, changed = 0, nil, false
     local function show()
-        if redraw or not self.on_titles then return end
+        changed = true
+        if redraw or run ~= self.titles_run or not self.on_titles then return end
         redraw = mp.add_timeout(TITLES_SHOW, function()
             redraw = nil
+            if run ~= self.titles_run then return end
             M.label_entries(entries)
             self.on_titles()
         end)
@@ -1442,7 +1477,9 @@ function M:fetch_titles(entries)
             redraw:kill()
             redraw = nil
         end
+        if not changed then return end
         self:save()
+        if run ~= self.titles_run then return end
         M.label_entries(entries)
         if self.on_titles then self.on_titles() end
     end
@@ -1491,7 +1528,7 @@ function M:fetch_titles(entries)
                     if kind == "V" then self.data.folders[key] = false end
                 end
             end
-            show()
+            if next(seen) then show() end
             batch()
         end)
     end

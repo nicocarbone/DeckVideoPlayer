@@ -3393,7 +3393,7 @@ part (the right stick) is noted as expected.
   row if it was there (nothing chosen yet, so the newest stays under
   it), else it follows its entry. Y does the same, in folders too: it
   used to follow the first row's entry wherever it went, which on a
-  long list scrolled away from the top that sorting by date is for.
+  long list scrolled away from the top that sorting by date is for. Under a menu it works differently: see D101.
 - **Playing:** videos play on in the order shown, as in a folder sorted
   by date.
 - **Tested:** unit tests (`library.sort_list`: newest first, mixed
@@ -3409,3 +3409,66 @@ part (the right stick) is noted as expected.
   the list opened sorted and a channel's videos newest first; menu,
   header, toasts and the Controls panel at 1280×800, the list at
   3840×2160.
+
+## D101. Seventeenth audit (ISSUES.md Part XVII)
+
+Gemini's audit of v0.10.1 (D98), v0.10.2 (D99) and the unreleased date
+sort (D100). Every finding was checked against the code and all were
+confirmed: five fixed, one partly (two of its three notes declined).
+
+- **Sorting under a menu (XVII 1.1, D100):** a menu's rows (*Mark as
+  watched*, *Download*, *Video info*…) act on the entry selected when it
+  opened. D100's first-row rule could move another entry onto row 1
+  under it, with *Sort by* in the menu or with dates arriving. Dates
+  arriving under any menu over the library now wait until it closes
+  (`order_stale`, `menu_closed()`), then sort with the first-row rule.
+  *Sort by* in the menu follows its entry, as before D100: the first-row
+  rule is for Y pressed in the list.
+- **Upcoming premieres and streams (XVII 1.2):** yt-dlp dates them when
+  they start, in the future. Rows already showed no date for them
+  (`util.age_text`), but sorting by date put them first. `entry_for`
+  now drops a date more than an hour ahead, like `feed_news` and
+  `opened`, so they sort with the undated entries.
+- **Runs of a list left (XVII 2.1):** stopping a feed check or title
+  search (`stop_titles`, on leaving the list) let its requests finish
+  and still redraw, and with D100 re-sort the listing shown. A stopped
+  run's rows are never on screen again (each listing makes new entries),
+  so it now saves what it learnt and draws nothing.
+- **Failures (XVII 2.2):** a feed with no answer or a server error
+  (5xx) was not asked again for 30 minutes, and a channel's id after a
+  failed lookup not for the rest of the session: a Deck waking with its
+  Wi-Fi still off kept its lists without dates. Now both are asked again
+  the next time the list is shown. An answer still waits 30 minutes,
+  also "not found" and "too many requests" (429: asking again at once
+  would make it worse, so the audit's suggestion is not taken there).
+  Since every list shown now tries again, a run stops asking when the
+  connection is plainly down: curl's "no internet connection" or "cannot
+  connect" stops its other feed requests, and a lookup failed on the
+  connection stops the other lookups. A timeout or a server error on
+  one feed doesn't stop the others. Results of requests still running
+  when a list is left are saved and show the next time it is shown.
+- **Pruning (XVII 2.3):** a channel id learnt by a lookup or a quiet
+  listing (download, folder mark) had no `t`, so past 500 lists it was
+  the first pruned. Now it has the time it was learnt.
+- **Nothing learnt (XVII 2.4):** a feed check or title search where
+  everything failed still rewrote `online.json` and redrew; now it does
+  neither. Declined: sharing a looked-up id between tabs of one channel
+  (looked up once ever, in the same yt-dlp run), and a stricter
+  `iso_time` (YouTube's feeds are well-formed; a bad time would only
+  misdate a row).
+- **Test tool (XVII 3.1):** `tools/virtual-gamepad.c` writes `FILE.done`
+  next to it and renames it, so `mpv-ipc.py` can't read it half written,
+  and a failed attach or thread start ends the `gamepad:` step at once
+  instead of after its time limit.
+- **Tested:** unit tests (1344 Lua checks with the system mpv's Lua 5.2,
+  all passing under the Flatpak's LuaJIT too): dates under a menu, *Sort
+  by* from the menu, an upcoming premiere, the timers and saves of a
+  stopped run (the 0.5 s timers through a stubbed `mp.add_timeout`),
+  a timeout, a server error, 429, 404 and no connection, lookups failing
+  on the connection, `t` on learnt ids, nothing learnt. Undoing each fix
+  fails at least one check. In headless gamescope with real YouTube and
+  `list_sort = date`: the menu opened before any date came stayed over
+  the list in its own order while the feeds arrived, and closing it
+  sorted the list with the cursor on the newest. The replay of `wobble
+  3` through the Flatpak still ends `ok`, and a deleted trace fails the
+  step with its message about 5 s in.

@@ -470,10 +470,12 @@ do
 
     local Browser = require "dvp.browser"
     local toasts = {}
+    local menu_open = false
     local function browser(kind, entries)
         local b = setmetatable({
             ctx = {servers = {item_for = function() end, recent_key = function() end},
-                   toast = function(t) toasts[#toasts + 1] = t end},
+                   toast = function(t) toasts[#toasts + 1] = t end,
+                   menu = {is_open = function() return menu_open end}},
             stack = {{path = "/l", server = kind and {backend = "online", kind = kind} or nil}},
             cursor = {}, entries = entries, selected = 1, scroll = 0, sort = "name", list_sort = "list",
             render = function() end}, Browser)
@@ -534,6 +536,26 @@ do
     f.list_sort = "date"
     f:entries_changed()
     eq("folder: not sorted by date", labels(f.entries), "z y")
+
+    -- Under a menu (ISSUES.md XVII 1.1, D101): its rows act on the entry
+    -- selected when it opened, so nothing moves until it closes, and Sort
+    -- by from the menu follows that entry.
+    b = browser("list", rows())
+    b.list_sort = "date"
+    b:sort_entries()
+    menu_open = true
+    b.entries[3].date = 400   -- b, behind the menu on row 1's entry c
+    b:entries_changed()
+    check("menu open: dates wait", labels(b.entries) == "c a b" and b.order_stale and b.selected == 1)
+    menu_open = false
+    b:menu_closed()
+    check("menu closed: sorted, first row kept", labels(b.entries) == "b c a" and b.selected == 1
+        and not b.order_stale)
+    menu_open = true
+    b:toggle_sort()
+    check("Sort by from the menu: follows its entry", labels(b.entries) == "a b c"
+        and b.entries[b.selected].label == "b")
+    menu_open = false
 end
 
 -- plex ------------------------------------------------------------------------
@@ -2372,7 +2394,38 @@ end
     ot:stop_titles()
     runs[2].cb({status = 0, stdout = ""})
     runs[3].cb({status = 0, stdout = ""})
-    check("titles: stopped", #runs == 3 and redraws == 1)
+    check("titles: stopped, the rows left not redrawn (XVII 2.1)", #runs == 3 and redraws == 0)
+    -- (XVII 2.1, 2.4) the 0.5 s redraw timer: none for a list left; nothing
+    -- learnt, nothing saved or redrawn
+    do
+        local add_timeout, timers = mp.add_timeout, {}
+        mp.add_timeout = function(_, f)
+            timers[#timers + 1] = f
+            return {kill = function() end}
+        end
+        local o4 = ON.new(nil, {resume = Resume.new(nil), cfg = cfgo})
+        local r4, d4, s4 = {}, 0, 0
+        function o4.ytdlp(_, args, _, cb) r4[#r4 + 1] = cb end
+        function o4.save() s4 = s4 + 1 end
+        o4.on_titles = function() d4 = d4 + 1 end
+        local e4 = {}
+        for i = 1, 20 do
+            e4[i] = o4:entry_for({url = "https://example.org/w" .. i, key = "https://example.org/w" .. i}, "/v/L.m3u", "L", i)
+        end
+        o4:fetch_titles(e4)
+        r4[1]({status = 0, stdout = ""})
+        r4[2]({status = 0, stdout = ""})
+        check("titles: nothing learnt, nothing saved or redrawn", #timers == 0 and s4 == 0 and d4 == 0)
+        o4:forget_listings()
+        o4.no_title = {}
+        o4:fetch_titles(e4)
+        r4[3]({status = 0, stdout = "V\thttps://example.org/w1\tOne\tNA\n"})
+        o4:stop_titles()
+        for _, f in ipairs(timers) do f() end
+        r4[4]({status = 0, stdout = ""})
+        check("titles: learnt after leaving, saved, its timer draws nothing", #timers == 1 and s4 == 1 and d4 == 0)
+        mp.add_timeout = add_timeout
+    end
     runs = {}
     ot:fetch_titles(te)
     local function first_link(args)
@@ -2597,20 +2650,100 @@ end
         runs[1].cb({status = 0, stdout = "C\t" .. NAMED .. "\tUCnamed\tNamed - Videos\tNamed\n"})
         check("lookup: the id kept, the title learnt, its feed waits its turn",
             of.data.feeds[NAMED].channel == "UCnamed" and fe[2].label == "Named - Videos" and #feeds == 6)
-        feeds[3].cb(nil, "Network error")
-        feeds[4].cb(nil, "Network error")
+        eq("lookup: its record in use, not the first pruned (XVII 2.3)", of.data.feeds[NAMED].t, now)
+        feeds[3].cb(404, "")
+        feeds[4].cb(404, "")
         check("lookup: then its feed", #feeds == 8 and feeds[7].query == "playlist_id=PL6"
             and feeds[8].query == "playlist_id=UULFnamed")
         of:stop_titles()
-        for i = 5, 8 do feeds[i].cb(nil, "Network error") end
-        check("feeds: none asked once the list is left, rows redrawn", #feeds == 8 and redraws >= 1)
+        for i = 5, 8 do feeds[i].cb(404, "") end
+        check("feeds: none asked once the list is left, its rows not redrawn (XVII 2.1)", #feeds == 8
+            and redraws == 0)
         of:check_feeds(fe)
         check("feeds: each at most once per 30 minutes, the id once", #feeds == 8 and #runs == 1)
         of:forget_listings()
         of:check_feeds(fe)
         check("feeds: Reload library asks again", #feeds == 12 and #runs == 1)
         of:stop_titles()
-        for i = 9, 12 do feeds[i].cb(nil, "Network error") end
+        for i = 9, 12 do feeds[i].cb(404, "") end
+        -- failures (ISSUES.md XVII 2.2, D101): no answer or a server error
+        -- asked again the next time the list is shown; no connection stops
+        -- the rest; nothing learnt, nothing saved or redrawn
+        local oe = ON.new(nil, {resume = Resume.new(nil), cfg = cfgo})
+        oe.clock = function() return now end
+        local efeeds, eredraws, esaves = {}, 0, 0
+        function oe.feed_request(_, query, cb) efeeds[#efeeds + 1] = {query = query, cb = cb} end
+        function oe.ytdlp() end
+        function oe.save() esaves = esaves + 1 end
+        oe.on_titles = function() eredraws = eredraws + 1 end
+        local ee = {}
+        for i = 1, 8 do
+            local u = "https://www.youtube.com/playlist?list=PE" .. i
+            ee[i] = oe:entry_for({url = u, key = u, folder = true, title = "E" .. i}, "/v/L.m3u", "L", i)
+        end
+        oe:check_feeds(ee)
+        efeeds[1].cb(nil, http.CURL_ERRORS[28])
+        efeeds[2].cb(503, "")
+        efeeds[3].cb(429, "")
+        check("failures: a timeout, a server error and too many requests go on", #efeeds == 7)
+        efeeds[4].cb(nil, http.CURL_ERRORS[6])
+        eq("failures: no connection, the rest waits", #efeeds, 7)
+        for i = 5, 7 do efeeds[i].cb(404, "") end
+        check("failures: nothing learnt, nothing saved or redrawn", esaves == 0 and eredraws == 0)
+        oe:check_feeds(ee)
+        local again = {}
+        for i = 8, #efeeds do again[#again + 1] = efeeds[i].query end
+        eq("failures: asked again the next time (not 429, 404)", table.concat(again, " "),
+           "playlist_id=PE1 playlist_id=PE2 playlist_id=PE4 playlist_id=PE8")
+        efeeds[8].cb(200, feed_xml({{A, "2026-12-02T21:16:05+00:00"}}))
+        for i = 9, 11 do efeeds[i].cb(404, "") end
+        check("failures: then a feed, saved and shown", esaves == 1 and eredraws == 1 and ee[1].date == now - 3600)
+        oe:forget_listings()
+        oe:check_feeds(ee)
+        oe:stop_titles()
+        efeeds[12].cb(200, feed_xml({{B, "2026-12-01T22:16:05+00:00"}}))
+        for i = 13, 15 do efeeds[i].cb(404, "") end
+        check("a feed after leaving: saved, not shown", #efeeds == 15 and esaves == 2 and eredraws == 1)
+        do
+            local add_timeout, timers = mp.add_timeout, {}
+            mp.add_timeout = function(_, f)
+                timers[#timers + 1] = f
+                return {kill = function() end}
+            end
+            oe:forget_listings()
+            oe:check_feeds(ee)
+            efeeds[16].cb(200, feed_xml({{C, "2026-12-01T22:16:05+00:00"}}))
+            oe:stop_titles()
+            for _, f in ipairs(timers) do f() end
+            check("feeds: the redraw timer of a list left draws nothing", #timers == 1 and eredraws == 1)
+            for i = 17, 19 do efeeds[i].cb(404, "") end
+            mp.add_timeout = add_timeout
+        end
+        -- a lookup without a connection: asked again the next time, the other
+        -- batches wait
+        local on = ON.new(nil, {resume = Resume.new(nil), cfg = cfgo})
+        local nruns = {}
+        function on.ytdlp(_, args, _, cb) nruns[#nruns + 1] = {args = args, cb = cb} end
+        function on.feed_request() end
+        local ne = {}
+        for i = 1, 40 do
+            local u = "https://www.youtube.com/@N" .. i .. "/videos"
+            ne[i] = on:entry_for({url = u, key = u, folder = true, title = "N" .. i}, "/v/L.m3u", "L", i)
+        end
+        on:check_feeds(ne)
+        nruns[1].cb({status = 1, stdout = "", stderr = "ERROR: [youtube:tab] N1: Unable to download webpage: "
+            .. "<urlopen error [Errno -3] Temporary failure in name resolution>"})
+        nruns[2].cb({status = 0, stdout = ""})
+        eq("lookup offline: the other batches wait", #nruns, 2)
+        on:check_feeds(ne)
+        check("lookup offline: asked again the next time", #nruns == 4
+            and first_link(nruns[3].args) == "https://www.youtube.com/@N1/videos"
+            and first_link(nruns[4].args) == "https://www.youtube.com/@N31/videos" and #nruns[4].args == 18)
+        on:stop_titles()
+        -- an upcoming premiere or stream: no date to show or sort by (XVII 1.2)
+        local SOON = "https://www.youtube.com/watch?v=" .. D
+        check("upcoming: no date", of:entry_for({url = SOON, key = SOON, date = now + 86400}, "/v/L.m3u", "L", 1).date
+            == nil and of:entry_for({url = SOON, key = SOON, date = now + 600}, "/v/L.m3u", "L", 1).date == now + 600)
         local cfg_off = config.from_text("[online]\ncheck_new_videos = no\n")
         local off = ON.new(nil, {resume = Resume.new(nil), cfg = cfg_off})
         local asked_off, runs_off = 0, {}
@@ -2723,7 +2856,13 @@ end
         local LISTED = "https://www.youtube.com/@Listed/videos"
         of:list({key = LISTED, kind = "playlist"}, function(e) got = e end)
         runs[#runs].cb({status = 0, stdout = listing_json({A}, '"channel_id":"UClisted",')})
-        eq("named channel: its id from its listing", of.data.feeds[LISTED].channel, "UClisted")
+        check("named channel: its id from its listing, in use", of.data.feeds[LISTED].channel == "UClisted"
+            and of.data.feeds[LISTED].t == now)
+        local QUIET = "https://www.youtube.com/@Quiet/videos"
+        of:list({key = QUIET, kind = "playlist"}, function() end, true)
+        runs[#runs].cb({status = 0, stdout = listing_json({A}, '"channel_id":"UCquiet",')})
+        check("named channel: its id from a quiet listing, in use (XVII 2.3)",
+            of.data.feeds[QUIET].channel == "UCquiet" and of.data.feeds[QUIET].t == now)
         local n0, r0 = #feeds, #runs
         of:check_feeds({of:entry_for({url = LISTED, key = LISTED, folder = true}, "/v/L.m3u", "L", 1)})
         check("named channel: its feed, no lookup", #feeds == n0 + 1 and feeds[#feeds].query == "playlist_id=UULFlisted"

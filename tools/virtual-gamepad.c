@@ -50,19 +50,23 @@ static void sleep_ms(double ms)
 }
 
 // Tell mpv-ipc.py the replay is over: FILE.done holds "ok" or the error.
+// Written next to it and renamed, so it is never read half written
+// (ISSUES.md XVII 3.1).
 static void finish(const char *go, const char *error)
 {
     if (error)
         fprintf(stderr, "virtual-gamepad: %s\n", error);
     if (!go)
         return;
-    char done[4096];
+    char done[4096], tmp[4200];
     snprintf(done, sizeof done, "%s.done", go);
-    FILE *d = fopen(done, "w");
-    if (d) {
-        fprintf(d, "%s%s\n", error ? "error: " : "ok", error ? error : "");
-        fclose(d);
-    }
+    snprintf(tmp, sizeof tmp, "%s.tmp", done);
+    FILE *d = fopen(tmp, "w");
+    if (!d)
+        return;
+    fprintf(d, "%s%s\n", error ? "error: " : "ok", error ? error : "");
+    if (fclose(d) != 0 || rename(tmp, done) != 0)
+        fprintf(stderr, "virtual-gamepad: can't write %s\n", done);
 }
 
 static void *replay(void *arg)
@@ -146,11 +150,16 @@ int SDL_InitSubSystem(Uint32 flags)
         desc.nbuttons = SDL_CONTROLLER_BUTTON_MAX;
         desc.name = "virtual-gamepad";
         vindex = SDL_JoystickAttachVirtualEx(&desc);
+        // (A failure ends the "gamepad:" step at once, not after its time
+        // limit, ISSUES.md XVII 3.1.)
+        char error[512];
+        pthread_t t;
         if (vindex < 0) {
-            fprintf(stderr, "virtual-gamepad: attach failed: %s\n", SDL_GetError());
+            snprintf(error, sizeof error, "attach failed: %s", SDL_GetError());
+            finish(getenv("DVP_GAMEPAD_GO"), error);
+        } else if (pthread_create(&t, NULL, replay, NULL) != 0) {
+            finish(getenv("DVP_GAMEPAD_GO"), "can't start the replay");
         } else {
-            pthread_t t;
-            pthread_create(&t, NULL, replay, NULL);
             pthread_detach(t);
         }
     }

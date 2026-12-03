@@ -756,7 +756,8 @@ with that quality; Video info uses it too), `stream_options(screen_h, item)`
 → `ytdl-format`, `ytdl-raw-options` (main.lua sets them in an `on_load`
 hook at priority 5) and `stream_done()` (drops that copy),
 `entry_for(link, list, name, pos)` (a video entry, or a folder for a
-playlist; a downloaded copy is the entry's path), `refresh_entries(entries)`
+playlist; a downloaded copy is the entry's path; no date more than an
+hour ahead, an upcoming premiere or stream, D101), `refresh_entries(entries)`
 (after downloads changed), `read_list(path, cb)` (`head -c`, given up
 after 10 s), `list(loc, cb, quiet)` (a list file, or `list_playlist` for
 kind "playlist": `yt-dlp --flat-playlist -J` with
@@ -773,9 +774,10 @@ longer fresh first), `forget_listings()`
 (browser's *Reload library*; D91). `fetch_titles(entries)` (oEmbed
 for YouTube videos, four at a time, yt-dlp batches of 15 for the rest,
 two at a time, which also mark playlists: `became_folder`; redrawn as
-titles arrive),
+titles arrive; saved and redrawn only if something was learnt, D101),
 `stop_titles()` (the list was left: browser's `cancel_listing`; stops
-the feed checks too),
+the feed checks too; a stopped run saves what it learnt and draws
+nothing, D101),
 new videos (D99): `feed_record(url)` (`seen`, `newest`, `opened`,
 `feed`, `checked`, `channel`, `t`), `feed_fields(e)` (a folder entry's
 `news`, `more_news`, `date`; `entry_for` sets them), `opened(url,
@@ -790,7 +792,11 @@ kept listing lacking one of its videos), `feed_request(query, cb)`,
 time, each once per `LISTING_KEEP` through `feeds_asked`; channels by
 name first looked up by yt-dlp, `--print playlist:` id and title, 15 per
 run, two runs at a time, once per session through `ids_asked`; both
-cleared by `forget_listings`; not without `[online] check_new_videos`),
+cleared by `forget_listings`, and for a feed with no answer or a 5xx or
+a lookup failed on the connection, asked again the next time; curl's "no
+internet" / "cannot connect" stops the run's other feeds, a lookup
+failed on the connection its other lookups, D101; not without
+`[online] check_new_videos`),
 `learned(key, title, channel, entries)` (keeps a known length and date),
 `learned_meta(key, info)` (length, date and channel from a yt-dlp answer,
 D95; its date is `exact`), `listed(link)` (a playlist listing's video,
@@ -1128,8 +1134,10 @@ State: `stack` of locations `{path, label, is_root?}`, `entries`,
   videos or a playlist in one: sorted by `list_sort`, "list" or "date",
   D100; `sort_entries()`, `sort_label()` and `toggle_sort()` pick the
   order by it; Y keeps the cursor on the first row if it was there, else
-  on its entry; `entries_changed()`, called by main.lua when dates arrive,
-  re-sorts by date keeping the cursor on the first row or its entry), `plex_sign_in()` (code dialog, polls
+  on its entry, except from the menu's *Sort by*, where it follows its
+  entry; `entries_changed()`, called by main.lua when dates arrive,
+  re-sorts by date keeping the cursor on the first row or its entry, and
+  under a menu waits for `menu_closed()` (`order_stale`), D101), `plex_sign_in()` (code dialog, polls
   only while open), `plex_account_menu()`, `jellyfin_add()` (servers found
   on the LAN and in config.ini), `jellyfin_sign_in(server)` (Quick Connect
   code + QR, polls every 3 s only while open), `jellyfin_menu()` /

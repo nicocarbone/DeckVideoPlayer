@@ -16,6 +16,14 @@ Design details behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md).
   order. `list_sort = date` (`[online]` in `config.ini`) starts with
   lists sorted by date; folders keep their own sort.
 
+### Fixed
+
+- **New videos after waking the Deck:** when a list was shown before the
+  connection was back, its playlists and channels weren't checked again
+  for 30 minutes, and channels linked by name not looked up for the rest
+  of the session. Requests that got no answer are now asked again the
+  next time the list is shown.
+
 ### Changed
 
 - **Sorting from the top stays at the top:** Y with the first row

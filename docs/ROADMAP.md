@@ -285,7 +285,11 @@ between the list's order and newest first (a video's date, a playlist's
 or channel's newest video, D99); `[online] list_sort` picks the order a
 session starts with, apart from the folder sort. Rows move to their
 places as feeds arrive. Checked in headless gamescope with real
-YouTube; still to try on a Deck.
+YouTube; still to try on a Deck. Seventeenth audit (ISSUES.md Part
+XVII) fixed in D101: no re-sort under a menu, upcoming premieres sort
+with the undated, feeds and lookups that got no answer asked again the
+next time a list is shown (a Deck waking offline), stopped runs draw
+nothing.
 
 v0.11.0 (planned): the first version published in the app's own Flatpak
 repository on GitHub Pages (D81), so installs update themselves (moved
