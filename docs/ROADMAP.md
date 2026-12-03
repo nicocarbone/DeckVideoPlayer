@@ -279,13 +279,14 @@ once (after the first test build, where it had to be opened first);
 with real YouTube and both test builds in the Flatpak; the owner tried
 the second test build on a Deck.
 
-v0.10.3 (in progress), asked for by the owner: **lists of online videos
-sorted by date** (D100). Y in a list, playlist or channel switches
+v0.10.3 (released 2026-12-03), asked for by the owner: **lists of online
+videos sorted by date** (D100). Y in a list, playlist or channel switches
 between the list's order and newest first (a video's date, a playlist's
 or channel's newest video, D99); `[online] list_sort` picks the order a
 session starts with, apart from the folder sort. Rows move to their
 places as feeds arrive. Checked in headless gamescope with real
-YouTube; still to try on a Deck. Seventeenth audit (ISSUES.md Part
+YouTube and the Flatpak; the owner tried the test build on a Deck.
+Seventeenth audit (ISSUES.md Part
 XVII) fixed in D101: no re-sort under a menu, upcoming premieres sort
 with the undated, feeds and lookups that got no answer asked again the
 next time a list is shown (a Deck waking offline), stopped runs draw

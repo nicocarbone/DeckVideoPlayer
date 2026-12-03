@@ -3408,7 +3408,8 @@ part (the right stick) is noted as expected.
   with `list_sort = date` (`LIST_SORT=date` in `tools/headless-run.sh`)
   the list opened sorted and a channel's videos newest first; menu,
   header, toasts and the Controls panel at 1280×800, the list at
-  3840×2160.
+  3840×2160. The owner tried the test build (with D101) on a Deck before
+  v0.10.3.
 
 ## D101. Seventeenth audit (ISSUES.md Part XVII)
 
@@ -3471,4 +3472,5 @@ confirmed: five fixed, one partly (two of its three notes declined).
   the list in its own order while the feeds arrived, and closing it
   sorted the list with the cursor on the newest. The replay of `wobble
   3` through the Flatpak still ends `ok`, and a deleted trace fails the
-  step with its message about 5 s in.
+  step with its message about 5 s in. The owner tried the test build on
+  a Deck before v0.10.3.

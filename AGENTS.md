@@ -76,7 +76,7 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   tests: `dev-run.sh` and `headless-run.sh` use `.dev/`;
   `steam_shortcut.py` should be tested against a fake `HOME`.
 
-## Current state (2026-12-03, v0.10.2)
+## Current state (2026-12-03, v0.10.3)
 
 - v0.1.0: local folders + removable media, resume, watched markers,
   refresh-rate matching, HDR passthrough, track menus, Flatpak + SteamOS
@@ -291,6 +291,16 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   yt-dlp once. `[online] check_new_videos` turns it off. Tested in
   headless gamescope and the Flatpak with real YouTube; the owner tried
   the test build on a Deck.
+- v0.10.3 (2026-12-03, D100, D101): Y in a list of online videos (or a
+  YouTube playlist or channel) switches between the list's order and
+  newest first (`library.sort_list`, `[online] list_sort`, apart from
+  the folder sort); rows move as feeds arrive, the cursor stays on the
+  first row if it was there. Seventeenth audit (ISSUES.md Part XVII)
+  fixed in D101: no re-sort under a menu, upcoming premieres undated,
+  feeds and lookups that got no answer asked again the next time a list
+  is shown, stopped runs draw nothing. `LIST_SORT=` in
+  `tools/headless-run.sh`. Tested in headless gamescope and the Flatpak
+  with real YouTube; the owner tried the test build on a Deck.
 - Planned: see `docs/ROADMAP.md`. Next, in order: rename library sources
   (the UI's first text field), in-app SMB (libsmb2 helper), NFS,
   copies from network shares, next episode from *Continue watching*.
