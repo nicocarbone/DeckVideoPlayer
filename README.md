@@ -61,7 +61,8 @@ library artwork).
   kept on the device.
 - **Online videos**: lists of links (a `.m3u` file in a library folder)
   with YouTube videos, playlists and channels (with each video's channel,
-  length and date, and a dot on playlists and channels with new videos),
+  length and date, and a dot on playlists and channels with new videos,
+  sortable by date so the latest come first),
   other sites' videos or video files, played with
   yt-dlp in HDR and surround when the video has them, and downloadable
   for offline viewing
@@ -238,7 +239,7 @@ Uninstall with `./scripts/install-steamos.sh --uninstall`.
 | **A** | Open folder / play | Play / pause |
 | **B** | Back (quit at top level) | Close a message or the controls (also the info panel and the *Skip intro* prompt); with nothing on screen, stop and go back to the library |
 | **X** | Play from the beginning | Subtitles menu |
-| **Y** | Sort by name / date | Audio menu |
+| **Y** | Sort by name / date (lists of online videos: list order / date) | Audio menu |
 | **D-pad ↑ ↓** | Move | Volume |
 | **D-pad ← →** | Page | Seek ±10 s |
 | **L1 / R1** | Page | Seek ±60 s |

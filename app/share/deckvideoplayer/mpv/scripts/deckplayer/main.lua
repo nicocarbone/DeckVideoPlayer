@@ -296,7 +296,7 @@ local function help()
             row("A", "Open / play"),
             row("X", "Play from start"),
             row("B", "Back"),
-            row("Y", "Sort by name / date"),
+            row("Y", "Sort by name or list order / date"),
             row("View", "Video info"),
             row("L1 / R1", "Page up / down"),
             header("Playback"),
@@ -368,7 +368,7 @@ end
 ctx.play_path = function(path) browser:play_path(path) end
 -- Titles of an online list arrive after it is shown.
 online.on_titles = function()
-    if state.screen == "browser" then browser:render() end
+    if state.screen == "browser" then browser:entries_changed() end
 end
 ctx.browse = function(folder, select) browser:open_folder(folder, select) end
 ctx.delete = function(path, label) browser:delete_dialog(path, label) end

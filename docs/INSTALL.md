@@ -417,6 +417,9 @@ What each kind of link does:
   adds videos at its end only shows
   the date from your last visit. `check_new_videos = no` in `config.ini`
   turns the requests off.
+- **Sorting:** Y sorts a list (or a playlist or channel) by date, newest
+  first, so channels with new videos come to the top; Y again goes back
+  to the list's order. `list_sort = date` in `config.ini` starts with it.
 - **Another site's playlist** becomes a folder once yt-dlp recognizes it.
 - **A link to a video file** (`.mp4`, `.mkv`, `.m3u8`…) plays directly.
 - Lines that aren't links are skipped; the list's header says how many.

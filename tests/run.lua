@@ -446,6 +446,96 @@ eq("sort natural", ents[2].label .. "|" .. ents[3].label .. "|" .. ents[4].label
 library.sort_entries(ents, "date")
 eq("sort by date", ents[2].label, "E2 · Two")
 
+-- lists of online videos: list order or date (D100) ---------------------------
+do
+    local function labels(list)
+        local out = {}
+        for _, e in ipairs(list) do out[#out + 1] = e.label end
+        return table.concat(out, " ")
+    end
+    local list = {
+        {label = "a", pos = 1, date = 100}, {label = "b", pos = 2},
+        {label = "C", pos = 3, is_dir = true, date = 300}, {label = "d", pos = 4, date = 200},
+        {label = "e", pos = 5}, {label = "F", pos = 6, is_dir = true, date = 200},
+    }
+    local same = library.sort_list(list, "date")
+    check("sort_list in place", same == list)
+    eq("sort_list date: newest first, folders mixed, undated last in list order", labels(list), "C d F a b e")
+    eq("sort_list list order", labels(library.sort_list(list, "list")), "a b C d e F")
+    eq("sort_list undated only", labels(library.sort_list({{label = "y", pos = 2}, {label = "x", pos = 1}}, "date")),
+       "x y")
+    list.skipped = {count = 1}
+    library.sort_list(list, "date")
+    check("sort_list keeps the list's fields", list.skipped and list.skipped.count == 1)
+
+    local Browser = require "dvp.browser"
+    local toasts = {}
+    local function browser(kind, entries)
+        local b = setmetatable({
+            ctx = {servers = {item_for = function() end, recent_key = function() end},
+                   toast = function(t) toasts[#toasts + 1] = t end},
+            stack = {{path = "/l", server = kind and {backend = "online", kind = kind} or nil}},
+            cursor = {}, entries = entries, selected = 1, scroll = 0, sort = "name", list_sort = "list",
+            render = function() end}, Browser)
+        return b
+    end
+    local function rows()
+        return {{label = "a", path = "a", pos = 1, date = 100}, {label = "b", path = "b", pos = 2},
+                {label = "c", path = "c", pos = 3, is_dir = true, date = 300}}
+    end
+    local b = browser("list", rows())
+    check("list sortable", b:sortable() and b:online_listing())
+    check("playlist sortable", browser("playlist", {}):sortable() and browser("playlist", {}):online_listing())
+    check("continue watching not sortable", not browser("ondeck", {}):sortable())
+    check("folder not an online listing", browser(nil, {}):sortable() and not browser(nil, {}):online_listing())
+    eq("label list order", b:sort_label(), "list order")
+    b.selected = 2
+    b:toggle_sort()
+    eq("Y in a list: by date", b.list_sort .. " " .. b.sort, "date name")
+    eq("Y in a list: sorted", labels(b.entries), "c a b")
+    eq("Y in a list: cursor follows", b.entries[b.selected].label, "b")
+    eq("Y in a list: toast", toasts[#toasts], "Sorted by date, newest first")
+    eq("label date", b:sort_label(), "date")
+    b:toggle_sort()
+    eq("Y again: list order", labels(b.entries), "a b c")
+    eq("Y again: toast", toasts[#toasts], "Sorted by list order")
+    b.selected = 1
+    b:toggle_sort()
+    eq("Y on the first row: stays there", b.selected .. " " .. b.entries[1].label, "1 c")
+    local f = browser(nil, {{label = "z", name = "z", path = "z", mtime = 1}, {label = "y", name = "y", path = "y", mtime = 2}})
+    f:toggle_sort()
+    eq("Y in a folder: folder sort only", f.sort .. " " .. f.list_sort, "date list")
+    eq("Y in a folder: date added", toasts[#toasts], "Sorted by date added")
+
+    -- Dates arriving while sorted by date: rows move, the cursor stays on
+    -- the first row if it was there, else on its entry.
+    b = browser("list", rows())
+    b.list_sort = "date"
+    b:sort_entries()
+    eq("by date at once", labels(b.entries), "c a b")
+    b.entries[3].date = 400   -- b
+    b:entries_changed()
+    eq("arrived: re-sorted", labels(b.entries), "b c a")
+    eq("arrived: first row stays first", b.selected, 1)
+    b.selected = 3            -- a
+    b.entries[2].date = 50    -- c
+    b:entries_changed()
+    eq("arrived again", labels(b.entries), "b a c")
+    eq("arrived: cursor on its entry", b.entries[b.selected].label, "a")
+    b.loading = true
+    b.entries[3].date = 500
+    b:entries_changed()
+    eq("loading: not sorted", labels(b.entries), "b a c")
+    b.loading = nil
+    b.list_sort = "list"
+    b:entries_changed()
+    eq("list order: not sorted", labels(b.entries), "b a c")
+    f = browser(nil, {{label = "z", path = "z", date = 1}, {label = "y", path = "y", date = 2}})
+    f.list_sort = "date"
+    f:entries_changed()
+    eq("folder: not sorted by date", labels(f.entries), "z y")
+end
+
 -- plex ------------------------------------------------------------------------
 local Plex = require "dvp.plex"
 local servers = Plex.parse_resources({

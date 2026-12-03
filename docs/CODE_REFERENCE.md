@@ -261,6 +261,10 @@ by `tests/test_gamepad_axes.c`).
 - `sort_entries(entries, mode)`: folders first, natural name order or
   newest first (`mode = "date"`); uses `sort_name`, else `name`, else
   `label`, and `mtime`. Shared by folder listings and Plex.
+- `sort_list(entries, mode)`: lists of online videos and playlists (D100),
+  in place: the list's order (`pos`, mode `"list"`), or newest `date`
+  first (mode `"date"`), undated entries after in list order; folders
+  and videos stay mixed.
 - `parse_mountinfo(text)` → `{path, source}` for mount points under
   `/run/media/…` or `/media/…` (handles `\040` escapes; pseudo
   filesystems such as `tmpfs` are skipped); `source` is the device, e.g.
@@ -1120,7 +1124,12 @@ State: `stack` of locations `{path, label, is_root?}`, `entries`,
   e.g. to restore the cursor), `entry_state(e)` / `resume_position(e)`
   (server state or resume.json, under `local_key(path)`: the path, or a
   downloaded online video's link, D85), `sortable()` (not the server page, its
-  two lists, seasons or episodes), `plex_sign_in()` (code dialog, polls
+  two lists, seasons or episodes), `online_listing()` (a list of online
+  videos or a playlist in one: sorted by `list_sort`, "list" or "date",
+  D100; `sort_entries()`, `sort_label()` and `toggle_sort()` pick the
+  order by it; Y keeps the cursor on the first row if it was there, else
+  on its entry; `entries_changed()`, called by main.lua when dates arrive,
+  re-sorts by date keeping the cursor on the first row or its entry), `plex_sign_in()` (code dialog, polls
   only while open), `plex_account_menu()`, `jellyfin_add()` (servers found
   on the LAN and in config.ini), `jellyfin_sign_in(server)` (Quick Connect
   code + QR, polls every 3 s only while open), `jellyfin_menu()` /

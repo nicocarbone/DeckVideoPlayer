@@ -128,7 +128,7 @@ of deleting them.
 | A | open/play | pause | universal "confirm" |
 | B | back / quit | close a toast, controls, info, stats, the skip prompt (D63); else stop (saves position) | back = dismiss what is on screen, then leave (v0.3.1: B used to stop even with the controls up); resume makes it safe |
 | X | play from start | subtitles | X/Y next to A: frequently used playback functions |
-| Y | sort | audio | |
+| Y | sort (lists of online videos: list order / date, D100) | audio | |
 | D-pad ←→ | page | seek ±10 s | |
 | D-pad ↑↓ | move | volume ±5 | Steam Machine controllers have no volume keys |
 | L1/R1 | page | seek ±60 s | |
@@ -3362,3 +3362,50 @@ part (the right stick) is noted as expected.
   it, also in the Flatpak (first test build; the second one looked up
   both ids with nothing opened). Screenshots at 1280×800 and 3840×2160.
   The owner tried the second test build on a Deck before v0.10.2.
+
+## D100. Lists of online videos sorted by date
+
+- **Asked for** (owner): sorting a folder by release time, mainly a list
+  of YouTube channels, "so I can see the recently updated channels at the
+  top"; other folders if possible.
+- **What was there:** Y already sorts local folders and Plex, Jellyfin
+  and DLNA folders by name or date added (`[interface] sort`; a local
+  folder's date changes when videos are added to it). Lists of online
+  videos (`.m3u`) and YouTube playlists and channels kept the list's own
+  order, with Y doing nothing.
+- **Now:** in those listings Y switches between the list's order and
+  date, newest first. A row's date is the one it shows: a video's
+  publishing date, a playlist's or channel's newest video (D99). Entries
+  with no date (a video in a list that hasn't been played, a playlist
+  YouTube has no feed for) come after the others, in the list's order.
+  Folders and videos stay mixed, as in the list: a channel that posted
+  today and a video from today are both recent. The menu's *Sort by* and
+  the header say "List order" or "Date".
+- **Its own setting:** `[online] list_sort` (`list` or `date`, default
+  `list`, the order so far), apart from the folder sort, so a list of
+  channels can be by date while folders stay by name; Y switches the one
+  of the listing shown, for the session, like the folder sort. Not
+  remembered per list: one setting covers the case asked for.
+- **Dates arriving:** the dates of a list's channels come from their
+  feeds after it is shown (D99, at most every 30 minutes). Sorted by
+  date, the rows move to their places as they arrive (at most every
+  0.5 s, the redraws D99 already makes); the cursor stays on the first
+  row if it was there (nothing chosen yet, so the newest stays under
+  it), else it follows its entry. Y does the same, in folders too: it
+  used to follow the first row's entry wherever it went, which on a
+  long list scrolled away from the top that sorting by date is for.
+- **Playing:** videos play on in the order shown, as in a folder sorted
+  by date.
+- **Tested:** unit tests (`library.sort_list`: newest first, mixed
+  folders, undated ones in list order, the list's own order back; Y in a
+  list, a playlist and a folder, each changing its own order, staying
+  on the first row; the re-sort as dates arrive, the cursor on the first row or on its entry,
+  none while loading or in list order; removing the first-row rule or the
+  date comparison fails 1 and 8 checks; 1327 checks with Lua 5.2, all
+  passing under the Flatpak's LuaJIT too). In headless gamescope with
+  real YouTube (the D99 test list): from scratch, Y put the channels and
+  playlists in date order with the ones without a feed last, and back;
+  with `list_sort = date` (`LIST_SORT=date` in `tools/headless-run.sh`)
+  the list opened sorted and a channel's videos newest first; menu,
+  header, toasts and the Controls panel at 1280×800, the list at
+  3840×2160.

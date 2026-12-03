@@ -65,6 +65,7 @@ local SCHEMA = {
         download_quality = {default = "auto", type = "enum", values = {"auto", "720", "1080", "1440", "2160", "best"}},
         cookies_file     = {default = "cookies.txt", type = "string"},
         check_new_videos = {default = true, type = "bool"},
+        list_sort        = {default = "list", type = "enum", values = {"list", "date"}},
     },
     plex = {
         allow_insecure_lan = {default = false, type = "bool"},

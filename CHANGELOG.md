@@ -5,6 +5,23 @@ text of its GitHub release (CI extracts it, see `docs/DEVELOPMENT.md` §7),
 so write it for people installing the app, and add one for every release.
 Design details behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
+## v0.10.3 (unreleased)
+
+### New
+
+- **Lists of online videos sorted by date:** Y in a list (or in a
+  YouTube playlist or channel) sorts it newest first, by each video's
+  date or each playlist's or channel's newest video, so the channels
+  with new videos come to the top. Y again goes back to the list's
+  order. `list_sort = date` (`[online]` in `config.ini`) starts with
+  lists sorted by date; folders keep their own sort.
+
+### Changed
+
+- **Sorting from the top stays at the top:** Y with the first row
+  selected keeps the cursor on the first row, on what now comes first,
+  instead of following that entry down the list (folders too).
+
 ## v0.10.2 (2026-12-03)
 
 ### New

@@ -279,6 +279,14 @@ once (after the first test build, where it had to be opened first);
 with real YouTube and both test builds in the Flatpak; the owner tried
 the second test build on a Deck.
 
+v0.10.3 (in progress), asked for by the owner: **lists of online videos
+sorted by date** (D100). Y in a list, playlist or channel switches
+between the list's order and newest first (a video's date, a playlist's
+or channel's newest video, D99); `[online] list_sort` picks the order a
+session starts with, apart from the folder sort. Rows move to their
+places as feeds arrive. Checked in headless gamescope with real
+YouTube; still to try on a Deck.
+
 v0.11.0 (planned): the first version published in the app's own Flatpak
 repository on GitHub Pages (D81), so installs update themselves (moved
 from v0.9.0 by the owner, then planned for v0.10.0, released without it):

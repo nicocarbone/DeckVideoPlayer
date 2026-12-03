@@ -23,6 +23,7 @@
 #   COOKIES=FILE       [online] cookies_file = FILE (a test cookies file for
 #                      yt-dlp; online videos, D84)
 #   SLANG=spa,eng      [playback] subtitle_languages (default: the template's)
+#   LIST_SORT=date     [online] list_sort (lists of online videos, D100)
 #   XWAYLAND2=1        two Xwayland servers, app on the second one (like
 #                      SteamOS game mode, where Steam has the first)
 #   RATES=48,60        force refresh_rates (headless gamescope reports a single
@@ -112,6 +113,9 @@ if [ -n "${COOKIES:-}" ]; then
 fi
 if [ -n "${AWAKE:-}" ]; then
     sed -i "s|^keep_awake = .*|keep_awake = $AWAKE|" "$CFG/config/config.ini"
+fi
+if [ -n "${LIST_SORT:-}" ]; then
+    sed -i "s|^list_sort = .*|list_sort = $LIST_SORT|" "$CFG/config/config.ini"
 fi
 
 gs_args="--backend headless -W $W -H $H"

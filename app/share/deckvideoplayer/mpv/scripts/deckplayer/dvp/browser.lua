@@ -24,6 +24,7 @@ function M.new(ctx)
     self.cfg = ctx.cfg
     self.layer = ui.layer(0)
     self.sort = ctx.cfg.interface.sort
+    self.list_sort = ctx.cfg.online.list_sort   -- lists of online videos, playlists (D100)
     self.stack = {}          -- navigation history: {path=, label=}
     self.cursor = {}         -- remembered selection per location key
     self.entries = {}
@@ -241,7 +242,7 @@ function M:load_server(loc)
         self.loading = false
         self.error = err
         self.entries = entries or {}
-        if self:sortable() then library.sort_entries(self.entries, self.sort) end
+        if self:sortable() then self:sort_entries() end
         local remembered = self.cursor[loc_key(loc)]
         self.selected = util.clamp(remembered or 1, 1, math.max(1, #self.entries))
         local after = self.after_load
@@ -252,10 +253,9 @@ function M:load_server(loc)
 end
 
 -- Server listings kept in the server's order: the server page, "Continue
--- watching", "Next up", seasons/episodes (by number, whatever the sort),
--- and lists of online videos (the order of the user's file).
+-- watching", "Next up", seasons/episodes (by number, whatever the sort).
 local SERVER_ORDER = {root = true, ondeck = true, nextup = true, seasons = true, episodes = true,
-                      series_episodes = true, list = true, playlist = true}
+                      series_episodes = true}
 -- Listings of unrelated videos: play just the chosen one.
 local SINGLE_PLAY = {ondeck = true, nextup = true}
 
@@ -265,6 +265,43 @@ function M:sortable()
     local loc = self:location()
     if not loc then return false end
     return not (loc.server and SERVER_ORDER[loc.server.kind])
+end
+
+-- Whether this listing is a list of online videos or a playlist / channel
+-- in one: sorted in the list's order or by date (`list_sort`, D100), not
+-- by name.
+function M:online_listing()
+    local loc = self:location()
+    local kind = loc and loc.server and loc.server.kind
+    return kind == "list" or kind == "playlist"
+end
+
+-- Sorts the entries shown in place, in the order chosen for this listing.
+function M:sort_entries()
+    if self:online_listing() then
+        library.sort_list(self.entries, self.list_sort)
+    else
+        library.sort_entries(self.entries, self.sort)
+    end
+end
+
+-- The order of this listing, for the header and the menu.
+function M:sort_label()
+    if self:online_listing() then return self.list_sort == "date" and "date" or "list order" end
+    return self.sort == "name" and "name" or "date"
+end
+
+-- Titles, dates or new videos arrived for the entries shown (main.lua,
+-- from dvp/online.lua): sorted by date, rows move to their places (D100).
+-- The cursor stays on the first row if it was there (nothing chosen yet),
+-- else on its entry.
+function M:entries_changed()
+    if not self.loading and self:online_listing() and self.list_sort == "date" then
+        local cur = self.selected > 1 and self.entries[self.selected]
+        self:sort_entries()
+        if cur then self:select_path(cur.path) end
+    end
+    self:render()
 end
 
 -- Where a local file's progress is kept in resume.json: under its path,
@@ -505,19 +542,30 @@ function M:start(entry, list, from_start)
 end
 
 function M:toggle_sort()
-    self.sort = self.sort == "name" and "date" or "name"
-    local cur = self.entries[self.selected]
+    local online = self:online_listing()
+    if online then
+        self.list_sort = self.list_sort == "date" and "list" or "date"
+    else
+        self.sort = self.sort == "name" and "date" or "name"
+    end
+    -- The cursor follows its entry, unless on the first row: then it stays
+    -- there, on what now comes first (D100).
+    local cur = self.selected > 1 and self.entries[self.selected]
     if self.loading then
         -- The listing on its way is sorted with the new order when it lands.
         if cur then self.after_load = function() self:select_path(cur.path) end end
     else
         -- Entries carry names and dates: re-sort in place, no new listing
         -- (for servers, no new request).
-        library.sort_entries(self.entries, self.sort)
+        self:sort_entries()
         if cur then self:select_path(cur.path) end
     end
     self:render()
-    self.ctx.toast("Sorted by " .. (self.sort == "name" and "name" or "date added"))
+    if online then
+        self.ctx.toast(self.list_sort == "date" and "Sorted by date, newest first" or "Sorted by list order")
+    else
+        self.ctx.toast("Sorted by " .. (self.sort == "name" and "name" or "date added"))
+    end
 end
 
 -- Marks a video watched (no position) or unwatched (no mark, no position):
@@ -955,7 +1003,10 @@ end
 function M:open_menu()
     local items = {}
     if self:sortable() then
-        items[1] = {label = "Sort by", value = function() return self.sort == "name" and "Name" or "Date" end,
+        items[1] = {label = "Sort by", value = function()
+                        local label = self:sort_label()
+                        return label:sub(1, 1):upper() .. label:sub(2)
+                    end,
                     adjust = function() self:toggle_sort() end}
     end
     table.insert(items, {label = "Reload library", action = function()
@@ -1553,7 +1604,7 @@ function M:render()
     if n_files > 0 and self.entries.skipped then counts[#counts + 1] = self.entries.skipped.count .. " skipped" end
     a:text(W - margin, 50, table.concat(counts, " · "), {size = 20, align = 6, color = t.subtext})
     if self:sortable() then
-        a:text(W - margin, 78, "Sorted by " .. (self.sort == "name" and "name" or "date"),
+        a:text(W - margin, 78, "Sorted by " .. self:sort_label(),
             {size = 16, align = 6, color = t.dim})
     end
 

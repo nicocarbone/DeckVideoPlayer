@@ -354,6 +354,26 @@ function M.sort_entries(entries, mode)
     return entries
 end
 
+-- Sorts the entries of a list of online videos or a playlist in place
+-- (D100): in the list's own order (`pos`) when mode == "list", or newest
+-- first by `date` (a video's publishing date, a playlist's or channel's
+-- newest video, D99) when mode == "date", entries with no date after the
+-- others in the list's order. Folders and videos stay mixed, as in the
+-- list.
+function M.sort_list(entries, mode)
+    table.sort(entries, function(a, b)
+        if mode == "date" then
+            local da, db = tonumber(a.date), tonumber(b.date)
+            if da ~= db then
+                if not (da and db) then return da ~= nil end
+                return da > db
+            end
+        end
+        return (tonumber(a.pos) or 0) < (tonumber(b.pos) or 0)
+    end)
+    return entries
+end
+
 -- Lists of online videos (dvp/online.lua, D84): a `.m3u` file is listed
 -- with the folders, opened by the "online" backend.
 M.LIST_EXT = "m3u"
