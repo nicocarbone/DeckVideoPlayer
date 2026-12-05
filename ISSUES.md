@@ -1,12 +1,179 @@
 # Code Audit: Findings & Optimization Opportunities
 
-**Status review (2026-12-03, after v0.10.2):** every finding in Parts I–XVII was checked
+**Status review (2026-12-05, after v0.10.3):** every finding in Parts I–XVIII was checked
 against the code. Each has a **Status** line: *Solved*, *Partly solved*
 (the rest declined, with the reason), *Not solved (declined)* with the
 reason, *Accepted (by design)*, or *Not a bug* (the finding doesn't match the code). The reasoning for each part is in
 `docs/DECISIONS.md` (Part I: D20–D26, II: D35, III: D39, IV: D40, V: D45,
 VI: D49, VII: D53, VIII: D59, IX: D68, X: D70, XI: D78, XII: D80, XIII: D85,
-XIV: D92, XV: D96, XVI: D98, XVII: D101).
+XIV: D92, XV: D96, XVI: D98, XVII: D101, XVIII: D104).
+
+---
+
+# Part XVIII — v0.10.4 (D102/D103) & Full Refresh-Rate Switching Audit Across Hardware Targets (2026-12-05)
+
+All `1357` Lua checks, `30` Python tests, and `25` C gamepad checks in `tests/run.sh` pass. Proposed **`v0.10.4`** (commit `ab41bb3`, `D102`–`D103`: hiding the Steam Deck OLED blank on refresh switches) and the entire refresh-rate stack (`dvp/display.lua`, `helper/dvp-gamescope-refresh.c`, `helper/gamescope-control.xml`, `main.lua`, `dvp/browser.lua`, `dvp/player.lua`, `app/bin/deckvideoplayer`, `mpv.conf`) were audited across all four target environments — **Steam Deck OLED** (handheld & docked), **Steam Deck LCD** (handheld & docked), **Steam Machine with VRR/fixed displays**, and **normal Linux desktop PCs** — and empirically verified under `mpv`:
+
+* **Hardware matrix summary:**
+  * **Normal PCs (Linux desktop Wayland/X11, non-gamescope):** Clean and safe. `in_gamescope()` is `false`, no helper subprocesses run, no dark waits trigger, the launcher leaves `--gpu-context` auto-detected, *"Match refresh rate"* is hidden in the Video menu, and Playback Info shows mpv's live `display-fps`.
+  * **Steam Deck LCD (handheld):** `choose_rate()` maps 23.976/24 → 48 Hz, 25 → 50 Hz, 29.97/30/59.94/60 → 60 Hz across its 40–60 Hz panel, `switch_blanks()` is `false` (no dark wait added). Affected by the consecutive-episode `display-fps-override` reset (2.4) and dock/undock state issues (2.2).
+  * **Steam Deck OLED (handheld & docked):** Handheld 45–90 Hz matching works well and `D102` cleanly hides the exit blank (verified: nothing drawn while dark, input reveals immediately). Affected by `D103` opening-wait bugs (`reassert()` firing on every open, `B` not stopping, hidden `Resumed at` toasts, `match()` fallback to `restore()` dropping `switches`) and docked-OLED issues (`switch_blanks()` ignoring `info.internal`, stale `max_hz` after dock/undock, internal override leaked if docked mid-video).
+  * **Steam Machine (VRR & high-refresh displays):** Fixed-mode / empty-`rates` VRR TVs cleanly skip switching today (`#rates < 2`), but any >64-rate display (e.g. 48–120 Hz / 48–144 Hz / 48–240 Hz) hits silent truncation in `dvp-gamescope-refresh.c`, `GAMESCOPE_CONTROL_DISPLAY_FLAG_SUPPORTS_VRR` is ignored, and an active-VRR display with non-empty rates (or configured `refresh_rates`) silently poisons `display-fps-override` when gamescope feedback is unreadable.
+
+Below are the verified findings, ordered by impact.
+
+---
+
+## 1. Proposed v0.10.4 — OLED Refresh-Switch Hiding (`D102`, `D103`: `main.lua`, `dvp/display.lua`, `dvp/player.lua`)
+
+### 1.1. `main.lua` & `dvp/display.lua`: `end_open_wait()` unpausing triggers a redundant blocking `display:reassert()` on every Deck OLED video open and delays `display-fps-override` to 3.2 s
+
+* **Severity:** Medium–High (Bug / Performance / Sync Timing)
+* **Location:**
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/main.lua` (`end_open_wait` lines 413–420, `open_in_dark` lines 421–427, `pause` observer lines 664–677)
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/display.lua` (`M:match` lines 255 & 288–291, `M:reassert` lines 339–348)
+* **Problem:** Verified in `mpv`: when `open_in_dark()` finishes at `t = 1.2 s`, `end_open_wait()` clears `state.opening_wait` and sets `mp.set_property_bool("pause", false)`. That fires the `pause` observer (`main.lua:670`), which calls `display:reassert()`. On a Steam Deck OLED in game mode (second Xwayland server), `self:current_hz()` is always `nil`, so `reassert()`:
+  1. Spawns a **3rd synchronous blocking subprocess** (`dvp-gamescope-refresh set HZ`, 3 Wayland roundtrips) right as the first video frame starts playing; and
+  2. **Kills `verify_timer`** (which only had `0.8 s` left) and starts a brand-new `2.0 s` timer — delaying `display-fps-override = HZ` until `t = 3.2 s` (`2.0 s` into active playback, leaving `display-fps-override = 0` / ~90 Hz during the first 2 seconds of playback, which disrupts `video-sync=display-resample`).
+  Even on single-Xwayland gamescope where `current_hz()` is readable, if the panel is still mid-switch at `t = 1.2 s`, `reassert()` fires redundantly and resets `verify_timer` there too.
+  *(Note: pressing `A` during `open_in_dark()` was verified in `mpv` to coalesce `pause=false` + `cycle pause` into `pause=true`, so it does not falsely trigger `reassert()`.)*
+* **Suggested Fix:** Track a one-shot flag (e.g. `state.opening_unpause = true` set in `end_open_wait()` when unpausing and cleared in the `pause` observer on `paused == false`) so `display:reassert()` is skipped for the automatic end of `opening_wait` (only running when resuming from a real user pause).
+
+> **Status: Solved** (D104), in `reassert()` instead of with a flag: it does nothing while `verify()` is pending (a request sent less than 2 s ago). The end of the opening wait no longer re-sends the rate or pushes `verify()` back; a flag set before unpausing could be left behind when mpv merges the pause change with A pressed at that moment. Unit-tested (stubbed helper and timers); headless gamescope shows no second request.
+
+---
+
+### 1.2. `main.lua` & `dvp/player.lua`: Pressing `B` during `open_in_dark()` does not stop playback, and `Resumed at …` / `Skipped intro` toasts are hidden behind `dark_layer`
+
+* **Severity:** Medium (UX Bug)
+* **Location:**
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/main.lua` (`input.init` lines 440–453, `file-loaded` lines 606–614)
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/player.lua` (`M:start` line 119, `M:handle` lines 351–367)
+* **Problems:** Verified in `mpv`:
+  1. **`B` during the 1.2 s dark wait starts playback instead of stopping (contradicts D103's *"A pauses, B stops"*):** `player:start()` sets `self.overlay_visible = true` (showing `"Opening…"`), and `file-loaded` may also show the `"Resumed at …"` toast (z=60, invisible behind z=70 `dark_layer`). When the user presses `B` during the black wait to cancel/stop, `input.init` calls `end_open_wait()` (clearing `dark_layer` and unpausing!) and then passes `"back"` to `player:handle("back")`: `dismiss_toast()` eats the 1st `B` (dismissing a toast the user never saw), `hide_overlay()` eats the 2nd `B`, and playback keeps running until a 3rd `B`.
+  2. **Toasts burn 1.2 s of their 1.8 s lifetime behind `dark_layer`:** `"Resumed at …"` (`main.lua:610`) and `"Skipped intro"` (`player:on_file_loaded()` at line 614) are drawn on `toast_layer` (z=60) right after `open_in_dark()` raises `dark_layer` (z=70) for `1.2 s`, leaving at most `0.6 s` of visibility once the screen comes back (less if the panel takes >1.2 s).
+* **Suggested Fix:**
+  * When `state.opening_wait` is active and `action == "back"`, stop directly (`stop_playback()`, without unpausing first) — or treat `back` while `opening_wait` was active as `stop`.
+  * Defer the `"Resumed at …"` toast (and optionally postpone or re-show toasts triggered during `opening_wait`) until `end_open_wait()` reveals the video.
+
+> **Status: Solved** (D104), the toasts as suggested, B differently. A toast during the wait (the last one) is kept and shown when the wait ends by itself, for its full time (checked in headless gamescope with *Resumed at*). When a button ends the wait the toast is dropped, so B no longer spends a press on a toast nobody saw; B then does what it does at any video's start: closes the controls (shown for 4 s at every start), then stops. Not made to stop at once: D103's *B stops* was the wrong description (corrected), and one second of the start behaving differently from the rest would be harder to predict.
+
+---
+
+### 1.3. `dvp/display.lua` & `main.lua`: `match()` drops `switches = true` when falling back to `restore()`, and reopening a native-rate video during an in-flight `restore()` misses the blank
+
+* **Severity:** Medium (Bug / Edge Case)
+* **Location:**
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/display.lua` (`M:match` lines 265–273, `M:restore` lines 369–379)
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/main.lua` (`file-loaded` lines 606–607, `osd-dimensions` lines 679–686)
+* **Problems:**
+  1. **Fallback `restore()` in `match()` drops `switches`:** Verified in `mpv`: if Video 1 switched the OLED to `48 Hz` (`24 fps`) and auto-advances to Video 2 with an unmatchable frame rate (e.g. `120 fps` or missing `container-fps`), `M:match()` calls `self:restore()` (switching `48 → 90 Hz` and returning `true`) at lines 266/271, then returns `nil` instead of `nil, self:restore()`. `main.lua:607` sees `switches == nil`, clears `dark_layer`, and Video 2 starts playing and blanks `0.6 s` later.
+  2. **Reopening a native-rate video within ~1 s of leaving a switched video:** Leaving a `48 Hz` video calls `display:restore()`, sending `set 0` (queued for `600 ms` in gamescope) and setting `self.requested_hz = nil`. If the user immediately (`< 0.6 s`) starts a video whose target is native `90 Hz` (e.g. `90 fps`, or `30 fps` with `prefer = high`), `match()` computes `before = rate_in_effect(nil, false, 90) = 90`, returns `switches = false`, and skips `open_in_dark()` — even though gamescope's queued `48 → 90 Hz` switch is still about to blank the panel mid-playback. *(Conversely, reopening a `48 Hz` video within `< 0.6 s` cancels gamescope's pending restore with no blank, yet waits `1.2 s` in the dark.)*
+  3. **Minor (`main.lua:679–686`):** The `osd-dimensions` observer redraws `browser`, `player`, and `menu`, but not `dark_layer` if `dark_layer.visible` is true during a dimension change.
+* **Suggested Fix:**
+  * Return `nil, self:restore()` at `dvp/display.lua:266` and `271`.
+  * Track the timestamp (or deadline, `mp.get_time() + RETURN_DARK`) of the last pending `restore()` switch so `match()` knows a `48 → 90 Hz` blank is still in flight if another video loads before it finishes.
+
+> **Status: Partly solved** (D104). (1) Solved: `return nil, self:restore()` at both places; unit-tested. (3) Solved: the black layer is redrawn on a resize while it is up. (2) Not solved (declined): only reachable by pressing A almost at once in D102's wait; the cost is a dark second missed or not needed, and tracking gamescope's pending switch by time would stack another timing guess on the 1.2 s one.
+
+---
+
+## 2. Core Refresh-Rate Logic Across Hardware Targets (Deck OLED, Deck LCD, Steam Machine + VRR, PCs)
+
+### 2.1. `helper/dvp-gamescope-refresh.c`: Fixed `uint32_t rates[64]` silently truncates refresh rates on 120 Hz / 144 Hz / 240 Hz displays
+
+* **Severity:** High (Bug — Steam Machine / High-Refresh Displays)
+* **Location:** `helper/dvp-gamescope-refresh.c` (`struct state` line 38, `on_active_display_info` lines 62–66)
+* **Problem:** `s->rates` holds at most `64` entries and silently drops all subsequent values from `valid_refresh_rates`. While Deck LCD (`40..60` = 21 rates) and Deck OLED (`45..90` = 46 rates) fit, any Steam Machine, handheld (ROG Ally / Legion Go), or external monitor where gamescope advertises integer rates over a wider range overflows `64`:
+  * `48..120 Hz` = **73** rates → truncated to `48..111 Hz` (**120 Hz dropped**; verified: `choose_rate(60, high)` drops from `120` to `60`, `choose_rate(24, high)` drops from `120` to `96`).
+  * `40..120 Hz` = **81** rates → truncated to `40..103 Hz`.
+  * `48..144 Hz` = **97** rates; `48..240 Hz` = **193** rates → all rates above `111 Hz` dropped.
+  Because `dvp/display.lua:276` sets `self.max_hz = rates[#rates]`, truncation also corrupts `max_hz` (`111` instead of `120`/`144`), breaking `rate_in_effect()` and `restore_plan()`.
+* **Suggested Fix:** Increase the buffer (e.g. `uint32_t rates[512]` or grow dynamically with `realloc`), covering displays up to 500+ Hz cleanly.
+
+> **Status: Solved** (D104): 1024 entries, every integer rate up to the 1000 Hz that `set` accepts. The Decks were not affected (21 and 46 rates).
+
+---
+
+### 2.2. `dvp/display.lua` & `helper/dvp-gamescope-refresh.c`: Docked Steam Deck OLED wrongly triggers blank-hiding, mid-session dock/undock latches stale `max_hz`/`original_hz`, and docking mid-video leaks the internal panel's refresh override
+
+* **Severity:** High (Bug — Docked Steam Deck OLED & LCD)
+* **Location:**
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/display.lua` (`M.parse_helper_info` line 179, `M:match` lines 256–278, `M:restore` lines 369–379, `M:switch_blanks` lines 385–387)
+  * `helper/dvp-gamescope-refresh.c` (`main` lines 137–147)
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/main.lua` (`on_preloaded` line 554)
+* **Problems:** Verified in `mpv`:
+  1. **`info.internal` is parsed and never used:** `switch_blanks()` only checks `self.device == "deck-oled"` (DMI `Galileo`). When a Deck OLED is docked to an external TV or monitor (`internal=0`), `on_preloaded` still puts `dark_layer` up on every video (even on fixed-rate TVs with `#rates == 0`), and any external switch still adds a 1.2 s dark pause.
+  2. **Stale `max_hz` / `original_hz` across dock/undock:** `self.original_hz` and `self.max_hz` are only written when `self.original_hz == nil` (lines 274–277) and never reset when `info.connector` changes. Verified: starting docked on an external `50/60 Hz` display latches `max_hz = 60`; after undocking to the `90 Hz` OLED (`eDP-1`), `max_hz` stays `60` for the entire session — causing `30 fps → 60 Hz` (and its `60 → 90 Hz` restore) to report `switches = false` (flashing unhidden!) while `90 fps → 90 Hz` reports `switches = true` (unnecessary 1.2 s black screen!).
+  3. **Docking mid-playback leaks the internal panel's refresh override:** Gamescope tracks internal and external refresh targets separately via `GAMESCOPE_CONTROL_TARGET_REFRESH_CYCLE_FLAG_INTERNAL_DISPLAY`. If a video starts handheld (`internal=1`, sets internal panel to `48 Hz`) and the user docks the Deck (`internal=0`) before stopping, `display:restore()` runs `dvp-gamescope-refresh set 0`, which inspects the *now-active* external display (`internal=0`) and sends `set 0` **without** `INTERNAL_DISPLAY` — leaving the internal Deck panel's `48 Hz` override uncleared when the user later undocks.
+* **Suggested Fix:**
+  * Store `self.connector` and `self.internal` from `info` (probed once or updated on each `match()`), reset `self.original_hz` / `self.max_hz` whenever `info.connector` changes, and gate `switch_blanks()` on `self.device == "deck-oled" and self.internal ~= false`.
+  * Remember `self.requested_internal` when `match()` succeeds and allow `dvp-gamescope-refresh set 0 --internal|--external` (or pass the target display flag explicitly) so `restore()` always restores the exact display (`internal` vs `external`) that `match()` modified.
+
+> **Status: Partly solved** (D104). (1) Partly: the black layer goes up only where the last match found two rates or more (`display:may_switch()`), so docked to a screen of one rate it no longer goes up; not gated on `internal`, since an external screen that does switch goes through a mode change and blanks too. (2) Not solved (declined): needs an external display that lists rates (none seen so far); in game mode `original_hz` is unknown, so `restore()` asks for native anyway; only the dark wait's decision can be off. (3) Not solved (declined): docking during a video is rare, and sending `set 0` to both displays changes the helper's requests on hardware that can't be tested here; the next video started undocked asks for its own rate and gives the panel back.
+
+---
+
+### 2.3. `helper/dvp-gamescope-refresh.c`, `dvp/display.lua` & `dvp/player.lua`: VRR flag (`SUPPORTS_VRR`) is ignored, unreadable feedback on VRR displays can poison `display-fps-override`, and fixed-rate TVs still show *Match refresh rate*
+
+* **Severity:** Medium–High (Reliability / UX — Steam Machine & External VRR Displays)
+* **Location:**
+  * `helper/dvp-gamescope-refresh.c` (`on_active_display_info` line 60, `printf` line 149)
+  * `helper/gamescope-control.xml` (`display_flag::supports_vrr` line 63)
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/display.lua` (`M:match` lines 262–268, `M:verify` lines 300–305)
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/player.lua` (`M:video_items` lines 891–896)
+* **Problems:**
+  1. **VRR capability is discarded:** `dvp-gamescope-refresh.c` already receives `GAMESCOPE_CONTROL_DISPLAY_FLAG_SUPPORTS_VRR` (`0x4`) in `display_flags`, yet never reports `vrr=1` to Lua. On a Steam Machine or docked Deck connected to a VRR display where gamescope populates `valid_refresh_rates` (or if the user set `refresh_rates` in `config.ini`), gamescope ignores `set_app_target_refresh_cycle` while VRR is active — yet on game mode's second Xwayland server (`GAMESCOPE_DISPLAY_REFRESH_RATE_FEEDBACK` unreadable → `actual == nil`), `display:verify()` (line 305) blindly assumes the switch happened, sets `display-fps-override = self.requested_hz` (wrong for a 120 Hz VRR display, breaking `video-sync=display-resample`), and shows a misleading `"48 Hz (requested)"` badge.
+  2. **Useless Video menu toggle on fixed-rate / VRR TVs:** When `info.rates` has `< 2` entries (the normal case on a Steam Machine connected to a fixed-mode or VRR TV, or nested gamescope on a PC), `display.refresh_possible` stays `true`, so *"Match refresh rate: On"* still appears in the Video menu and toggling it always reports *"no better rate for this video"*.
+* **Suggested Fix:**
+  * Print `vrr=%d` from `dvp-gamescope-refresh.c` (using `GAMESCOPE_CONTROL_DISPLAY_FLAG_SUPPORTS_VRR`) and log it in `display.lua` (at minimum, avoid claiming/overriding refresh on external VRR displays when `rates` is empty or VRR is reported; or skip `set` on external VRR displays when `refresh_match = auto`).
+  * Gate the Video menu's *"Match refresh rate"* row on `display.refresh_possible and (display.rates == nil or #display.rates >= 2)` (updating `display.rates` on each `match()` so docking/undocking still shows/hides it dynamically).
+
+> **Status: Not solved (declined)** (D104). (1) gamescope lists no rates for the external screens seen so far (the owner's Steam Machine on a 4K HDR VRR TV: no switching, as designed); a VRR screen that lists rates, or `refresh_rates` set by hand, is hypothetical or the user's choice, and with no such screen to test, a `vrr=` field would have nothing safe to drive. (2) The row is harmless (switching matching on says there is no better rate for the video); hiding it by display can come later if the owner wants it.
+
+---
+
+### 2.4. `dvp/display.lua`: Consecutive same-rate playlist episodes wipe `display-fps-override` to `0` for 2 s, and failed `set` leaves state inconsistent
+
+* **Severity:** Medium (Bug / Optimization — Deck OLED, Deck LCD, Steam Machine)
+* **Location:** `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/display.lua` (`M:match` lines 251–294)
+* **Problems:** Verified in `mpv`:
+  1. When Episode 1 (`24 fps → 48 Hz`) auto-advances to Episode 2 (`24 fps → 48 Hz`), line 255 unconditionally executes `mp.set_property_number("display-fps-override", 0)`, wipes `self.actual_hz = nil` and `self.verified = nil`, runs `dvp-gamescope-refresh set 48`, and waits `2.0 s` before restoring `display-fps-override = 48`. With `display_resample = yes`, mpv falls back to Xwayland's fixed ~90 Hz `display-fps` for the first 2 seconds of every episode even though the display never left `48 Hz`.
+  2. If `run_helper({HELPER, "set", tostring(hz)})` fails on line 280, `display-fps-override` was already cleared to `0` on line 255 while `self.requested_hz` retains the previous file's rate.
+  3. If `fps` is `nil` or `<= 0` (audio file or stream without `container-fps`), `match()` still spawns `dvp-gamescope-refresh info` before `choose_rate()` returns `nil`. Also, every `match()` spawns two separate blocking subprocesses (`info` then `set`, 5 Wayland roundtrips total); `set` already prints the same `info` output, or `info` could be skipped/combined when `config_rates` is set.
+* **Suggested Fix:**
+  * Check `if not fps or fps <= 0` up front (calling `self:restore()` if `self.requested_hz` is set, and returning `nil, switches`).
+  * Only clear `display-fps-override` to `0` after `hz` is chosen and `hz ~= self.requested_hz` (and only after `set` succeeds, or keep `display-fps-override` intact when `hz == self.requested_hz` and `self.verified ~= false`).
+
+> **Status: Partly solved** (D104). (1) and (2) Solved: `display-fps-override` goes to 0 only when the rate asked for changes, and only after `set` worked; unit-tested. (3) Not solved (declined): `info` for a video with no frame rate costs a few milliseconds once per file, and `info` and `set` stay separate commands of the helper.
+
+---
+
+### 2.5. `dvp/display.lua`, `main.lua` & `dvp/player.lua`: Minor defensive & UI hygiene notes (Normal PCs, X11 FFI, Playback Info panel)
+
+* **Severity:** Low (Defensive / UI Consistency)
+* **Location:**
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/display.lua` (`M.get_root_cardinal` lines 97–101, `M.in_gamescope` lines 132–135)
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/main.lua` (lines 606, 642, 673)
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/player.lua` (`M:toggle_refresh` line 647)
+* **Notes:**
+  1. **`M.in_gamescope()` empty-string env var:** `os.getenv("GAMESCOPE_WAYLAND_DISPLAY") ~= nil` returns `true` if `GAMESCOPE_WAYLAND_DISPLAY=""` (empty string), unlike `app/bin/deckvideoplayer:62` (`-n`) and `helper/dvp-gamescope-refresh.c:116` (`!*socket`). Use `(os.getenv("GAMESCOPE_WAYLAND_DISPLAY") or "") ~= ""`.
+  2. **X11 FFI `actual_format` / `actual_type` check:** `M.get_root_cardinal` casts `prop[0]` to `unsigned long*` without verifying `actual_type[0] == XA_CARDINAL and actual_format[0] == 32`. Adding that check prevents an out-of-bounds read if a property ever has format 8 or 16.
+  3. **Playback Info panel stale while paused:** The `on_result` callbacks passed to `display:match`, `rematch`, `reassert`, and `set_matching` only call `player:render()`, not `player:render_info()`. If the user has Playback Info (`View`) open while paused when `verify()` completes 2 s later, the `Display` row does not refresh until unpaused.
+
+> **Status: Solved** (D104), all three: an empty `GAMESCOPE_WAYLAND_DISPLAY` is not gamescope; the X11 read accepts only a 32-bit value (else *unset*); the refresh callbacks redraw the info panel too.
+
+---
+
+## 3. v0.10.4 & Refresh-Rate (Part XVIII) Summary Checklist
+
+- [x] **Skip `reassert()` after `open_in_dark()` (`main.lua`):** (in `reassert()`: D104) Do not call `display:reassert()` when unpausing automatically at the end of `opening_wait`, avoiding a 3rd blocking subprocess and the 1.2 s delay to `display-fps-override`.
+- [x] **Fix `B` & toasts during `open_in_dark()` (`main.lua`):** (toasts held; B as at any start: D104) Make `B` during `opening_wait` stop playback directly (instead of being eaten by hidden toasts / overlay), and defer `"Resumed at …"` / `"Skipped intro"` toasts until `dark_layer` clears.
+- [x] **Fix `match()` restore fallback & rapid-reopen blank (`dvp/display.lua`, `main.lua`):** (rapid reopen declined: D104) Return `nil, self:restore()` when `match()` falls back to `restore()`, and account for a still-pending `restore()` blank when opening a native-rate video within ~1.2 s of leaving a switched video.
+- [x] **Remove 64-rate truncation (`helper/dvp-gamescope-refresh.c`):** Expand `rates[64]` (e.g. `512` or dynamic) so 120/144/240 Hz displays aren't truncated.
+- [ ] **Handle docked Deck & dock/undock (`dvp/display.lua`, `helper/dvp-gamescope-refresh.c`):** (only the black layer gated on the rates; the rest declined: D104) Gate `switch_blanks()` on `info.internal`, refresh `max_hz`/`original_hz` when `info.connector` changes, and restore the same display (`internal` vs `external`) that `match()` modified.
+- [ ] **Surface `SUPPORTS_VRR` & hide unusable toggle (`helper/dvp-gamescope-refresh.c`, `dvp/display.lua`, `dvp/player.lua`):** Expose `vrr=` from `display_flags` to avoid blind `display-fps-override` on active VRR displays, and hide *"Match refresh rate"* in the Video menu when the active display reports `< 2` rates.
+- [x] **Preserve `display-fps-override` across same-rate episodes & minor hygiene (`dvp/display.lua`, `main.lua`, `dvp/player.lua`):** (merging `info`/`set` declined: D104) Avoid zeroing `display-fps-override` when `hz == self.requested_hz`, check empty `GAMESCOPE_WAYLAND_DISPLAY`, check `actual_format == 32` in X11 FFI, and call `player:render_info()` in `verify()` callbacks.
 
 ---
 

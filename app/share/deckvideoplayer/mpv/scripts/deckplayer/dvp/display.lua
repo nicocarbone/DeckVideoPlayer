@@ -94,7 +94,8 @@ function M.get_root_cardinal(name)
             local prop = ffi.new("unsigned char*[1]")
             local status = lib.XGetWindowProperty(dpy, root, atom, 0, 1, 0, XA_CARDINAL,
                 actual_type, actual_format, nitems, after, prop)
-            if status ~= 0 or nitems[0] < 1 or prop[0] == nil then
+            -- (A 32-bit CARDINAL, read as a long below; anything else: unset.)
+            if status ~= 0 or nitems[0] < 1 or prop[0] == nil or actual_format[0] ~= 32 then
                 if prop[0] ~= nil then lib.XFree(prop[0]) end
                 return false
             end
@@ -130,7 +131,7 @@ function M.detect_device()
 end
 
 function M.in_gamescope()
-    return os.getenv("GAMESCOPE_WAYLAND_DISPLAY") ~= nil
+    return (os.getenv("GAMESCOPE_WAYLAND_DISPLAY") or "") ~= ""   -- (as the launcher and helper)
         or (os.getenv("XDG_CURRENT_DESKTOP") or ""):lower() == "gamescope"
 end
 
@@ -250,9 +251,6 @@ end
 -- the requested rate (or nil when no switch was attempted).
 function M:match(fps, on_result)
     if not (self.refresh_possible and self.refresh_on) then return nil end
-    -- Until the new rate is known, let mpv measure instead of keeping the
-    -- previous file's value.
-    if self.requested_hz then mp.set_property_number("display-fps-override", 0) end
     local info, err = run_helper({HELPER, "info"})
     if not info then
         msg.warn("refresh-rate matching disabled: " .. tostring(err))
@@ -262,15 +260,10 @@ function M:match(fps, on_result)
     local rates = self.config_rates or info.rates
     self.rates = rates
     -- One rate (or none) means gamescope can't switch this display.
-    if #rates < 2 then
-        self:restore()
-        return nil
-    end
+    -- (Second value, as below: whether giving the rate back changes it.)
+    if #rates < 2 then return nil, self:restore() end
     local hz = M.choose_rate(fps, rates, self.cfg.display.refresh_prefer)
-    if not hz then
-        self:restore()
-        return nil
-    end
+    if not hz then return nil, self:restore() end
     if self.original_hz == nil then
         self.original_hz = self:current_hz() or false
         self.max_hz = rates[#rates]
@@ -282,6 +275,12 @@ function M:match(fps, on_result)
         return nil
     end
     msg.info(string.format("refresh rate: requested %d Hz for %.3f fps", hz, fps))
+    -- A new rate: until it is checked, let mpv measure instead of keeping
+    -- the previous file's value (kept for the next episode at the same
+    -- rate, D104).
+    if self.requested_hz and hz ~= self.requested_hz then
+        mp.set_property_number("display-fps-override", 0)
+    end
     self.requested_hz = hz
     self.actual_hz = nil
     self.verified = nil
@@ -338,6 +337,9 @@ end
 -- Quick Access Menu) changed the rate. Cheap: one property read.
 function M:reassert(on_result)
     if not self.requested_hz then return end
+    -- (Asked for less than VERIFY_DELAY ago, e.g. a video's pause while it
+    -- opens in the dark, D103: nothing can have changed it yet, D104.)
+    if self.verify_timer and self.verify_timer:is_enabled() then return end
     -- Without readable feedback, simply ask again (cheap, idempotent).
     if self:current_hz() == self.requested_hz then return end
     if run_helper({HELPER, "set", tostring(self.requested_hz)}) then
@@ -384,6 +386,13 @@ end
 -- elsewhere: hiding the picture there would only add a dark second.
 function M:switch_blanks()
     return self.device == "deck-oled"
+end
+
+-- Whether a video opening may switch the rate: matching possible and on,
+-- and the display not known to have a single rate (an external screen,
+-- learnt at the last match), D104.
+function M:may_switch()
+    return self.refresh_possible and self.refresh_on and (self.rates == nil or #self.rates >= 2)
 end
 
 return M

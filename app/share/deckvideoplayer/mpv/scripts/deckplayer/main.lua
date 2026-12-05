@@ -146,8 +146,13 @@ local state = {
 
 local toast_layer = ui.layer(60)
 local toast_timer
--- `seconds`: how long it stays (default 1.8 s).
+-- `seconds`: how long it stays (default 1.8 s). While a video opens in the
+-- dark (D103), the last one waits for the video to show (D104).
 local function toast(text, seconds)
+    if state.opening_wait then
+        state.opening_wait.toast = {text, seconds}
+        return
+    end
     local t = ui.theme
     local W, H = ui.size()
     local a = ui.ass()
@@ -394,6 +399,13 @@ local function show_library()
     browser:reveal()
 end
 
+-- gamescope's answer to a refresh request: the controls' badge and the
+-- info panel's Display row (also while paused, D104).
+local function refresh_result()
+    player:render()
+    player:render_info()
+end
+
 -- Opening a video with such a switch (D103): it waits as long, paused
 -- under a black layer (above everything), so it doesn't vanish a moment
 -- after showing and none of it plays while the screen is dark. Then it
@@ -410,20 +422,24 @@ local function set_dark(on)
         dark_layer:clear()
     end
 end
-local function end_open_wait()
+-- `show_toast`: the wait is over by itself; a toast held meanwhile shows
+-- now, for its full time (D104). Ended by a button or by the file, it is
+-- dropped (B would otherwise spend its press on closing it).
+local function end_open_wait(show_toast)
     local w = state.opening_wait
     state.opening_wait = nil
     set_dark(false)
     if not w then return end
     w.timer:kill()
     if w.paused then mp.set_property_bool("pause", false) end
+    if show_toast and w.toast then toast(w.toast[1], w.toast[2]) end
 end
 local function open_in_dark()
     end_open_wait()
     set_dark(true)
     local pause = not mp.get_property_native("pause")
     if pause then mp.set_property_bool("pause", true) end
-    state.opening_wait = {paused = pause, timer = mp.add_timeout(RETURN_DARK, end_open_wait)}
+    state.opening_wait = {paused = pause, timer = mp.add_timeout(RETURN_DARK, function() end_open_wait(true) end)}
 end
 
 ---------------------------------------------------------------------------
@@ -551,7 +567,7 @@ end)
 -- opened but before tracks are selected, so they take part in selection.
 mp.add_hook("on_preloaded", 50, function()
     -- (Before the first frame: dark if the rate may switch, D103.)
-    if display:switch_blanks() and display.refresh_possible and display.refresh_on then set_dark(true) end
+    if display:switch_blanks() and display:may_switch() then set_dark(true) end
     ctx.subtitles:load_stored(mp.get_property("path"))
     -- Subtitle files stored next to a server video (Plex, Jellyfin).
     for _, s in ipairs(state.server_subs or {}) do
@@ -603,7 +619,7 @@ mp.register_event("file-loaded", function()
         if untitled then player:retitle(item.title) end
     end
     ctx.looks:start(Looks.memory_key(state.current_path, servers:item_for(state.current_path)), state.video_levels)
-    local _, switches = display:match(Display.video_fps(), function() player:render() end)
+    local _, switches = display:match(Display.video_fps(), refresh_result)
     if switches and display:switch_blanks() then open_in_dark() else set_dark(false) end
     keepawake:set_playing(not mp.get_property_native("pause"))
     if state.resumed_at then
@@ -639,7 +655,7 @@ end)
 -- loads and shows a frame per field, twice the container's rate.
 mp.observe_property("deinterlace-active", "bool", function(_, active)
     if active and state.current_path then
-        display:rematch(Display.video_fps(), function() player:render() end)
+        display:rematch(Display.video_fps(), refresh_result)
     end
     player:render_info()   -- its Deinterlacing row (also while paused)
 end)
@@ -670,7 +686,7 @@ mp.observe_property("pause", "bool", function(_, paused)
     elseif paused == false then
         -- Resuming: if Steam re-applied its own refresh setting meanwhile
         -- (e.g. from the Quick Access Menu), ask for our rate again.
-        display:reassert(function() player:render() end)
+        display:reassert(refresh_result)
     end
     if state.current_path then keepawake:set_playing(paused == false) end
     player:on_pause_change(paused)
@@ -683,6 +699,7 @@ mp.observe_property("osd-dimensions", "native", function(_, d)
     player:render_marker()
     player:render_info()
     menu:render()
+    if dark_layer.visible then set_dark(true) end
 end)
 
 mp.register_event("shutdown", function()

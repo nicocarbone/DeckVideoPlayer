@@ -35,7 +35,7 @@ struct state {
     int have_info;
     char connector[64];
     uint32_t display_flags;
-    uint32_t rates[64];
+    uint32_t rates[1024];      /* every integer rate up to 1000 Hz, D104 */
     size_t n_rates;
 };
 

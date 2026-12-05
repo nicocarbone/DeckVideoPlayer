@@ -301,7 +301,12 @@ owner found the same black when a video opens with a switch: it now
 opens paused under a black layer for the same 1.2 s, put up before
 its first frame, then plays (D103). Refresh matching itself unchanged.
 Checked in headless gamescope; the owner tried the test builds on a
-Deck OLED.
+Deck OLED. Eighteenth audit (ISSUES.md Part XVIII) fixed in D104: no
+second request when the opening wait ends, toasts during it shown
+after it, the switch back to native for a video with no frame rate
+hidden too, no black layer on a screen of one rate, all of a display's
+rates read (64 before), the next episode at the same rate keeps mpv's
+display rate; docking corner cases and VRR declined.
 
 v0.11.0 (planned): the first version published in the app's own Flatpak
 repository on GitHub Pages (D81), so installs update themselves (moved

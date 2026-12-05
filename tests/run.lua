@@ -161,6 +161,66 @@ eq("rate in effect: the one asked for", display.rate_in_effect(48, false, 90), 4
 eq("rate in effect: native at first", display.rate_in_effect(nil, false, 90), 90)
 eq("rate in effect: native, the rate before was the highest", display.rate_in_effect(nil, 90, 90), 90)
 eq("rate in effect: back to the 60 Hz chosen in Steam", display.rate_in_effect(nil, 60, 90), 60)
+-- refresh requests (D103, D104), the helper and timers stubbed (game mode:
+-- gamescope's answer unreadable)
+do
+    local cn, spn, at = mp.command_native, mp.set_property_number, mp.add_timeout
+    local sets, overrides, timers, rates = {}, {}, {}, "45,48,50,60,90"
+    mp.command_native = function(t)
+        if t.name == "subprocess" and tostring(t.args[1]):match("dvp%-gamescope%-refresh$") then
+            if t.args[2] == "set" then sets[#sets + 1] = t.args[3] end
+            return {status = 0, stdout = "connector=eDP-1 internal=1 only_refresh=1 rates=" .. rates .. "\n"}
+        end
+        return cn(t)
+    end
+    mp.set_property_number = function(k, v)
+        if k == "display-fps-override" then
+            overrides[#overrides + 1] = v
+            return true
+        end
+        return spn(k, v)
+    end
+    mp.add_timeout = function()
+        local t = {on = true}
+        function t.kill(self) self.on = false end
+        function t.is_enabled(self) return self.on end
+        timers[#timers + 1] = t
+        return t
+    end
+    local ok, err = pcall(function()
+        local d = display.new((config.from_text("[display]\ndevice = deck-oled\nrefresh_prefer = low\n")))
+        d.refresh_possible = true
+        d.current_hz = function() return nil end
+        local hz, sw = d:match(24)
+        check("match: 24 fps from native 90 Hz, a switch", hz == 48 and sw == true and sets[1] == "48")
+        timers[#timers].on = false
+        hz, sw = d:match(24000 / 1001)
+        check("match: the next episode at 48 Hz, no switch, its rate kept for mpv (XVIII 2.4)",
+              hz == 48 and sw == false and #sets == 2 and #overrides == 0)
+        d:reassert()
+        check("reassert: not while the request is being checked (XVIII 1.1)", #sets == 2)
+        timers[#timers].on = false
+        d:reassert()
+        check("reassert: asked again later", #sets == 3 and sets[3] == "48")
+        hz, sw = d:match(nil)
+        check("match: no frame rate, back to native, a switch (XVIII 1.3)", hz == nil and sw == true and sets[4] == "0")
+        hz, sw = d:match(nil)
+        check("match: no frame rate again, nothing to give back", hz == nil and sw == false and #sets == 4)
+        local before = #overrides
+        hz, sw = d:match(30)
+        check("match: 30 fps to 60 Hz, a switch", hz == 60 and sw == true and #overrides == before)
+        hz, sw = d:match(24)
+        check("match: a new rate, mpv measures until it is checked", hz == 48 and sw == true
+              and #overrides == before + 1 and overrides[#overrides] == 0)
+        check("may switch: rates known", d:may_switch())
+        rates = ""
+        hz, sw = d:match(24)
+        check("match: docked to a screen of one rate, back to native, a switch", hz == nil and sw == true)
+        check("may switch: not on that screen", not d:may_switch())
+    end)
+    mp.command_native, mp.set_property_number, mp.add_timeout = cn, spn, at
+    check("refresh requests: no error", ok, tostring(err))
+end
 check("restore: a dark moment only on a Deck OLED", display.switch_blanks({device = "deck-oled"})
     and not display.switch_blanks({device = "deck-lcd"}) and not display.switch_blanks({device = "tv"}))
 

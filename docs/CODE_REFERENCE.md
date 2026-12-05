@@ -133,7 +133,7 @@ Responsibilities:
   - `on_preloaded` hook: `subtitles:load_stored(path)` adds subtitles
     downloaded earlier for this video before track selection (D28). First
     it puts up the black layer (z 70) where a refresh switch may follow
-    (Deck OLED, matching on), D103.
+    (Deck OLED, `display:may_switch()`), D103, D104.
   - `on_unload` hook: `save_progress()` + flush. Properties are still
     readable here, for every end reason.
   - `start-file`: switch to the player screen. If the library never started
@@ -142,10 +142,12 @@ Responsibilities:
   - `file-loaded`: remember the path, refresh-rate match on `container-fps`,
     `player:on_file_loaded()`, "Resumed at" toast. When the match changes
     the rate on a Deck OLED, `open_in_dark()`: paused under the black
-    layer for `RETURN_DARK` (`state.opening_wait` = {timer, paused});
-    otherwise the layer comes off. `end_open_wait()` (timer, any button
-    first, `start-file`, `end-file`) clears it and unpauses if it paused
-    (D103).
+    layer for `RETURN_DARK` (`state.opening_wait` = {timer, paused,
+    toast}); otherwise the layer comes off. `end_open_wait(show_toast)`
+    (timer, any button first, `start-file`, `end-file`) clears it and
+    unpauses if it paused (D103). `toast()` during the wait keeps the
+    last one in `opening_wait.toast`, shown when the timer ends it (a
+    button or the file ending drops it), D104.
   - `end-file` with `reason == "error"`: toast.
   - `idle-active` true: external session → quit; otherwise back to the
     browser, restore the refresh rate, move the cursor to the last played
@@ -157,7 +159,9 @@ Responsibilities:
   - `pause`: save on pause (not the opening wait's, D103); tell the player
     (overlay stays while paused).
   - `osd-dimensions`: re-render everything (resolution changes, e.g. dock
-    or undock).
+    or undock), the black layer too while it is up.
+  - Refresh results (`match`, `rematch`, `reassert` → `refresh_result`):
+    the controls and the info panel (D104).
   - `shutdown`: final save and refresh restore (Steam "Exit game" sends
     SIGTERM → mpv quits → this runs).
   - 30 s periodic timer: save progress while playing (crash safety).
@@ -364,7 +368,7 @@ picture, D45), rounded down to even sizes. `from_screenshot(shot)` reads a `scre
 
 - `detect_device()` → `deck-oled` (DMI product `Galileo`), `deck-lcd`
   (`Jupiter`) or `tv`.
-- `in_gamescope()`: `GAMESCOPE_WAYLAND_DISPLAY` set or
+- `in_gamescope()`: `GAMESCOPE_WAYLAND_DISPLAY` set and not empty, or
   `XDG_CURRENT_DESKTOP=gamescope`.
 - `video_fps()`: the container's rate, doubled while `deinterlace-active`
   (D69); `rematch(fps, on_result)` asks again only if that rate calls for
@@ -377,18 +381,23 @@ picture, D45), rounded down to even sizes. `from_screenshot(shot)` reads a `scre
   back) (pure, unit-tested).
 - `get_root_cardinal(name)`: X11 root property read via LuaJIT FFI
   (`libX11.so.6`), falling back to `xprop`; returns a number, `false`
-  (unset) or `nil` (error).
+  (unset, or not a 32-bit CARDINAL) or `nil` (error).
 - Instance (D31): `new(cfg)` resolves device and quality; fields
   `requested_hz`, `actual_hz` (confirmed by gamescope), `original_hz`.
   `apply_profile()` applies `dvp-quality-*` and display-resample (HDR off: `dvp/hdr.lua`).
   `match(fps, on_result)` runs `dvp-gamescope-refresh info`, chooses a rate,
-  sends `set HZ` (returns it, and whether it changes the rate, D103) and
-  schedules `verify()` (2 s) which reads
+  sends `set HZ` (returns it, and whether it changes the rate, D103; with
+  no rate to ask for, `nil` and whether `restore()` changed it, D104)
+  and schedules `verify()` (2 s) which reads
   `GAMESCOPE_DISPLAY_REFRESH_RATE_FEEDBACK` and calls `on_result`.
+  `display-fps-override` goes to 0 (mpv measures) only when the rate
+  asked for changes, until `verify()` (D104).
   `current_hz()` reads the live rate. `reassert(on_result)` re-sends when the
-  live rate drifted. `restore()` asks for the previous rate or native and
-  returns whether the rate changes (D102); `switch_blanks()`: a switch
-  blanks the screen a moment (Deck OLED).
+  live rate drifted, not while `verify()` is pending (D104). `restore()`
+  asks for the previous rate or native and returns whether the rate
+  changes (D102); `switch_blanks()`: a switch blanks the screen a moment
+  (Deck OLED); `may_switch()`: matching possible and on, and the display
+  not known to have a single rate (`rates` from the last match), D104.
   `refresh_possible` (gamescope + helper work) vs `refresh_on` (user
   choice); `set_matching(on, fps, on_result)` is the menu toggle.
   `verified`: true / false / nil (nil = feedback unreadable, the Deck case).

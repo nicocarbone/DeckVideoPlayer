@@ -645,7 +645,7 @@ function M:toggle_refresh()
     local display = self.ctx.display
     local on = not display.refresh_on
     local hz = display:set_matching(on, display.video_fps(),
-                                    function() self:render() end)
+                                    function() self:render() self:render_info() end)
     if not on then
         self.ctx.toast("Refresh-rate matching off")
     elseif hz then

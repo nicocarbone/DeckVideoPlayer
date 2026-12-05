@@ -3559,14 +3559,16 @@ confirmed: five fixed, one partly (two of its three notes declined).
   (a server's answer, yt-dlp) comes before that hook, so "Opening…"
   still shows; a local file opens dark for the few milliseconds it
   takes, as before.
-- **A button during the wait** ends it and does what it does (A pauses,
-  B stops, a seek seeks), as in D102.
+- **A button during the wait** ends it and does what it does, as in
+  D102: A pauses, a seek seeks, and B does what it does at any video's
+  start: it closes the controls first (shown for 4 s at every start),
+  then stops (corrected in D104).
 - **Not a user's pause:** the pause observer saves progress and reports
   "paused" to Plex or Jellyfin on a pause; it skips that while the wait
   is on (`state.opening_wait`), so a server doesn't see every video
   start paused. The unpause at the end goes through the observer as
-  usual (keep-awake on, the controls' timer re-armed, `reassert()`
-  sending the same rate again, which gamescope ignores when unchanged).
+  usual (keep-awake on, the controls' timer re-armed; `reassert()` does
+  nothing while the request is being checked, D104).
 - **The wait ends** by its timer, a button, the next file starting or
   the file ending (each unpauses if the wait paused it, so a pause can't
   carry over to the next file).
@@ -3574,7 +3576,8 @@ confirmed: five fixed, one partly (two of its three notes declined).
   `match()` only also says whether the rate changes. Not covered: the
   rate set again when deinterlacing doubles it (D69, a second switch a
   moment later on old interlaced video), the matching switch in the
-  Video menu, a video with no frame rate going back to native. Assumed:
+  Video menu. (A video with no frame rate going back to native: covered
+  since D104.) Assumed:
   with the rate before unknown (game mode), the display was at its
   highest rate, as `restore()` leaves it; a Deck set to 60 Hz in Steam
   opening a 60 fps video gets a dark second it didn't need.
@@ -3586,3 +3589,74 @@ confirmed: five fixed, one partly (two of its three notes declined).
   playing. A Deck LCD, and `RATES=48,50` (50 Hz already in effect): it
   plays at once. The owner tried the second test build on a Deck OLED:
   it works (opening and leaving).
+
+## D104. Eighteenth audit (ISSUES.md Part XVIII): D102/D103 and refresh matching
+
+An audit of D102/D103 and of refresh matching on every target (Deck OLED
+and LCD, docked or not, Steam Machine, desktop PCs). As asked by the
+owner: functionality and stability first; what would add timing guesses
+or change the helper's requests on hardware we can't test is declined.
+
+- **1.1 `reassert()` after the opening wait:** solved in `reassert()`
+  rather than with a flag in main.lua: it does nothing while `verify()`
+  is pending (a request sent less than 2 s ago, which nothing can have
+  undone yet). The end of the opening wait no longer re-sends the rate
+  or pushes `verify()` (and `display-fps-override`) back by 1.2 s; a
+  flag set before unpausing could have been left behind by a pause
+  change mpv merged with A pressed at that moment.
+- **1.2 B and toasts during the wait:** a toast during the wait (the
+  last one: "Resumed at", "Skipped intro") is kept and shown when the
+  wait ends by itself, for its full time. When a button ends the wait,
+  it is dropped: B would otherwise spend its press closing it. B then
+  does what it does at any video's start: closes the controls (shown for
+  4 s at every start), then stops. Making B stop at once during the wait
+  would make one second behave differently from the rest of the start;
+  D103's "B stops" was wrong and is corrected.
+- **1.3 `match()` going back to native** (no frame rate, or a display
+  of one rate): returns `nil, self:restore()`, so the switch back is
+  hidden too. The black layer is redrawn on a resize while it is up.
+  Declined: a video opened within the 0.6 s gamescope waits after the
+  last one was left (only by pressing A almost at once in D102's wait)
+  may get a dark second it doesn't need or miss one; knowing that would
+  take tracking gamescope's pending switch by time.
+- **2.1 64 rates in the helper:** 1024 now, every integer rate up to
+  the 1000 Hz `set` accepts. The Decks fit in 64 (21 and 46 rates);
+  other gamescope handhelds with wider ranges (e.g. 48–120 Hz) lost
+  their highest rates.
+- **2.2 Docked Deck OLED:** the black layer goes up only where the last
+  match found two rates or more (`may_switch()`), so docked to a screen
+  of one rate it no longer goes up for a few milliseconds per video.
+  Not gated on `internal`: an external screen that does switch rates
+  goes through a mode change, which blanks it too. Declined: resetting
+  `original_hz` / `max_hz` when the connector changes (it needs an
+  external display that lists rates; in game mode `restore()` asks for
+  native anyway; only the dark wait's decision can be off), and
+  restoring both displays after docking during a video (rare; it would
+  change the helper's requests to a display not in use, which can't be
+  tested here; the next video started undocked asks for its own rate
+  and gives the panel back).
+- **2.3 VRR and the menu row:** declined. gamescope lists no rates for
+  the external screens seen so far (the owner's Steam Machine on a VRR
+  TV: no switching, as designed), and `refresh_rates` in config.ini is
+  the user's own choice. *Match refresh rate* stays in the Video menu
+  on such screens: harmless (switching it on says there is no better
+  rate); hiding it by display can come later if wanted.
+- **2.4 Same-rate episodes:** `display-fps-override` goes to 0 only when
+  the rate asked for changes, after `set` worked; the next episode at
+  the same rate keeps it, and a failed `set` leaves it with the rate
+  still asked for. Declined: skipping `info` for a video with no frame
+  rate (a few milliseconds), merging `info` and `set`.
+- **2.5:** an empty `GAMESCOPE_WAYLAND_DISPLAY` is not gamescope (as in
+  the launcher and the helper); the X11 read accepts only a 32-bit
+  value; gamescope's answer also redraws the info panel (its Display
+  row), also while paused.
+- **Tested:** unit tests with the helper and timers stubbed (game mode,
+  answer unreadable): 24 fps from 90 Hz is a switch; the next episode
+  at 48 Hz isn't and keeps `display-fps-override`; `reassert()` waits
+  for `verify()`; no frame rate goes back to native as a switch, once;
+  a new rate sets the override to 0; a single-rate screen makes
+  `may_switch()` false. Undoing each fix fails a check. In headless
+  gamescope (`DEVICE=deck-oled`, `RATES=48,50,60,90`): no second
+  request after the opening wait; "Resumed at" shown after it (an
+  external open of a video with a resume point); B during the wait:
+  the video plays without its controls, a second B stops.

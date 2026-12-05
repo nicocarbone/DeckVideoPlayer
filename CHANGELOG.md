@@ -20,6 +20,10 @@ Design details behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md).
   about a second while it kept playing, then came back. It now starts
   dark and paused, and plays once the switch is under way, so nothing
   of it is missed. A button pressed meanwhile starts it right away.
+- **Refresh-rate matching on screens with many rates** (other handhelds
+  running gamescope with ranges such as 48–120 Hz): only the first 64
+  rates were seen, so the highest ones were never used. The Steam Decks
+  were not affected.
 
 ## v0.10.3 (2026-12-03)
 
