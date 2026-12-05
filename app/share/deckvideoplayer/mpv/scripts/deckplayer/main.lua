@@ -136,6 +136,8 @@ local state = {
     pending_start = {},   -- path -> start position chosen in the browser
     current_path = nil,
     last_played = nil,
+    returning = nil,      -- timer: the library waits, dark, for a refresh switch (D102)
+    opening_wait = nil,   -- {timer, paused}: so does a video, paused (D103)
     from_ui = false,      -- set once the library has started any playback
     external = false,     -- launched with files (CLI / "Open with"): quit when done
     resumed_at = nil,     -- position restored automatically, announced on load
@@ -373,6 +375,57 @@ end
 ctx.browse = function(folder, select) browser:open_folder(folder, select) end
 ctx.delete = function(path, label) browser:delete_dialog(path, label) end
 
+-- Back from a video after a refresh switch that blanks the screen (Deck
+-- OLED): the library is ready at once but drawn only once the screen has
+-- gone dark, so it doesn't go dark under the user's eyes a moment after
+-- showing (D102). gamescope switches 0.6 s after the request; drawn
+-- while the screen is dark, the library shows when it comes back.
+-- `state.returning`: the timer. A button shows it at once, and does what
+-- it does there.
+local RETURN_DARK = 1.2
+local function end_return_wait()
+    if state.returning then
+        state.returning:kill()
+        state.returning = nil
+    end
+end
+local function show_library()
+    end_return_wait()
+    browser:reveal()
+end
+
+-- Opening a video with such a switch (D103): it waits as long, paused
+-- under a black layer (above everything), so it doesn't vanish a moment
+-- after showing and none of it plays while the screen is dark. Then it
+-- plays (unless it was paused already). The layer goes up before the
+-- first frame, where a switch may follow (on_preloaded), and comes off
+-- at file-loaded if none does. `state.opening_wait`; a button ends the
+-- wait and does what it does.
+local dark_layer = ui.layer(70)
+local function set_dark(on)
+    if on then
+        local W, H = ui.size()
+        dark_layer:set(ui.ass():rect(0, 0, W, H, {color = ui.theme.black}):build())
+    else
+        dark_layer:clear()
+    end
+end
+local function end_open_wait()
+    local w = state.opening_wait
+    state.opening_wait = nil
+    set_dark(false)
+    if not w then return end
+    w.timer:kill()
+    if w.paused then mp.set_property_bool("pause", false) end
+end
+local function open_in_dark()
+    end_open_wait()
+    set_dark(true)
+    local pause = not mp.get_property_native("pause")
+    if pause then mp.set_property_bool("pause", true) end
+    state.opening_wait = {paused = pause, timer = mp.add_timeout(RETURN_DARK, end_open_wait)}
+end
+
 ---------------------------------------------------------------------------
 -- Input routing
 ---------------------------------------------------------------------------
@@ -382,6 +435,10 @@ input.init(function(action)
         quit()
         return
     end
+    -- (Waiting for the screen's refresh switch: a button shows the
+    -- library or the video, then does what it does there.)
+    if state.returning then show_library() end
+    end_open_wait()
     if menu:is_open() then
         menu:handle(action)
         if state.screen == "player" then
@@ -493,6 +550,8 @@ end)
 -- Subtitles downloaded earlier for this video are added after the file is
 -- opened but before tracks are selected, so they take part in selection.
 mp.add_hook("on_preloaded", 50, function()
+    -- (Before the first frame: dark if the rate may switch, D103.)
+    if display:switch_blanks() and display.refresh_possible and display.refresh_on then set_dark(true) end
     ctx.subtitles:load_stored(mp.get_property("path"))
     -- Subtitle files stored next to a server video (Plex, Jellyfin).
     for _, s in ipairs(state.server_subs or {}) do
@@ -513,6 +572,8 @@ mp.register_event("start-file", function()
     -- Playback that the library didn't start came from the command line or
     -- a file manager: behave like a plain player and quit when it ends.
     if not state.from_ui then state.external = true end
+    end_return_wait()
+    end_open_wait()
     state.screen = "player"
     browser:hide()
     menu:close_all()
@@ -542,7 +603,8 @@ mp.register_event("file-loaded", function()
         if untitled then player:retitle(item.title) end
     end
     ctx.looks:start(Looks.memory_key(state.current_path, servers:item_for(state.current_path)), state.video_levels)
-    display:match(Display.video_fps(), function() player:render() end)
+    local _, switches = display:match(Display.video_fps(), function() player:render() end)
+    if switches and display:switch_blanks() then open_in_dark() else set_dark(false) end
     keepawake:set_playing(not mp.get_property_native("pause"))
     if state.resumed_at then
         toast("Resumed at " .. util.format_time(state.resumed_at))
@@ -553,6 +615,7 @@ mp.register_event("file-loaded", function()
 end)
 
 mp.register_event("end-file", function(ev)
+    end_open_wait()
     online:stream_done()
     if ev.reason == "error" then
         local item, backend = servers:item_for(state.loading_path)
@@ -592,12 +655,16 @@ mp.observe_property("idle-active", "bool", function(_, idle)
     keepawake:set_playing(false)
     menu:close_all()
     player:stop_screen()
-    display:restore()
-    browser:show(state.last_played)
+    local dark = display:restore() and display:switch_blanks()
+    end_return_wait()
+    browser:show(state.last_played, dark)
+    if dark then state.returning = mp.add_timeout(RETURN_DARK, show_library) end
 end)
 
 mp.observe_property("pause", "bool", function(_, paused)
-    if paused and state.current_path then
+    -- (Not the pause while a video opens in the dark, D103: no "paused"
+    -- report to a server for it.)
+    if paused and state.current_path and not state.opening_wait then
         save_progress()
         resume:flush()
     elseif paused == false then

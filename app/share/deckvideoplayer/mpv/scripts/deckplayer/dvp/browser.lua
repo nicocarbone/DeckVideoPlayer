@@ -339,8 +339,12 @@ end
 
 -- `select` (optional): path to put the cursor on, also when the listing
 -- arrives later (media servers).
-function M:show(select)
+-- `dark` (D102): the library gets ready (listing, cursor, buttons) but
+-- draws nothing until reveal(), while the screen goes dark for a refresh
+-- switch.
+function M:show(select, dark)
     self.active = true
+    self.dark = dark or nil
     self:refresh_sources()
     if select then self.after_load = function() self:select_path(select) end end
     self:load()
@@ -376,8 +380,15 @@ function M:at_start()
     return #self.stack == 0 or (#self.stack == 1 and top.is_root == true)
 end
 
+function M:reveal()
+    if not self.dark then return end
+    self.dark = nil
+    self:render()
+end
+
 function M:hide()
     self.active = false
+    self.dark = nil
     self:cancel_listing()
     self:cancel_mark()
     self.marquee:reset()
@@ -1577,7 +1588,7 @@ function M:draw_row(a, e, x0, x1, y, sel)
 end
 
 function M:render()
-    if not self.active then return end
+    if not self.active or self.dark then return end
     -- A folder being listed: keep the previous screen for a moment (see
     -- LISTING_QUIET), so a local folder doesn't flash "Loading…".
     if self.listing and not self.listing.visible then return end

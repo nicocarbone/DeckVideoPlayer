@@ -275,6 +275,7 @@ function M:match(fps, on_result)
         self.original_hz = self:current_hz() or false
         self.max_hz = rates[#rates]
     end
+    local before = M.rate_in_effect(self.actual_hz or self.requested_hz, self.original_hz, self.max_hz)
     local ok, set_err = run_helper({HELPER, "set", tostring(hz)})
     if not ok then
         msg.warn("refresh-rate request failed: " .. tostring(set_err))
@@ -288,7 +289,8 @@ function M:match(fps, on_result)
     self.verify_timer = mp.add_timeout(VERIFY_DELAY, function()
         self:verify(on_result)
     end)
-    return hz
+    -- (Second value: whether that changes the rate, D103.)
+    return hz, hz ~= before
 end
 
 function M:verify(on_result)
@@ -345,17 +347,43 @@ function M:reassert(on_result)
     end
 end
 
--- Gives the display back: to the rate it had before, or to native (0) when
--- that was the highest rate (the usual case).
+-- Pure: the rate the display is at: `current_hz` (the request, or what
+-- gamescope said it switched to) if there is one, else the one restore()
+-- gave back (`original_hz`, the rate before the first request, false if
+-- unknown, unless it was the highest, `max_hz`).
+function M.rate_in_effect(current_hz, original_hz, max_hz)
+    if current_hz then return current_hz end
+    return (original_hz and max_hz and original_hz < max_hz) and original_hz or max_hz
+end
+
+-- Pure: the rate restore() asks for, the one the display had before or
+-- native (0) when that was the highest rate (the usual case), and whether
+-- that changes the rate from `current_hz` (as above).
+function M.restore_plan(current_hz, original_hz, max_hz)
+    local target = (original_hz and max_hz and original_hz < max_hz) and original_hz or 0
+    return target, current_hz ~= nil and current_hz ~= M.rate_in_effect(nil, original_hz, max_hz)
+end
+
+-- Gives the display back (restore_plan). Returns true when that changes
+-- the rate: on some screens the switch blanks it a moment (D102).
 function M:restore()
-    if self.requested_hz == nil then return end
+    if self.requested_hz == nil then return false end
     if self.verify_timer then self.verify_timer:kill() end
-    local orig = self.original_hz
-    local target = (orig and self.max_hz and orig < self.max_hz) and orig or 0
+    -- (Where gamescope's answer is readable, the rate it is really at.)
+    local target, switches = M.restore_plan(self.actual_hz or self.requested_hz, self.original_hz, self.max_hz)
     run_helper({HELPER, "set", tostring(target)})
     mp.set_property_number("display-fps-override", 0)
     msg.info("refresh rate restored" .. (target > 0 and (" to " .. target .. " Hz") or ""))
     self.requested_hz, self.actual_hz, self.verified = nil, nil, nil
+    return switches
+end
+
+-- Whether a refresh switch blanks the screen for a moment, about 0.6 s
+-- after the request (gamescope switches once the rate asked for has been
+-- steady for 600 ms): reported on a Deck OLED (D102, D103). Not assumed
+-- elsewhere: hiding the picture there would only add a dark second.
+function M:switch_blanks()
+    return self.device == "deck-oled"
 end
 
 return M

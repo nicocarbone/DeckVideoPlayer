@@ -145,6 +145,24 @@ eq("helper rate pick", display.choose_rate(24, hi.rates, "low"), 48)
 local hx = display.parse_helper_info("connector=HDMI-A-1 internal=0 only_refresh=1 rates=")
 check("helper external", not hx.internal)
 eq("helper no rates", #hx.rates, 0)
+-- back from a video (D102): the rate asked for, and whether it changes
+local function plan(...)
+    local target, switches = display.restore_plan(...)
+    return tostring(target) .. " " .. tostring(switches)
+end
+eq("restore: 48 Hz back to native 90", plan(48, 90, 90), "0 true")
+eq("restore: 90 Hz (a 30 fps video) back to native 90", plan(90, 90, 90), "0 false")
+eq("restore: back to the 60 Hz chosen in Steam", plan(48, 60, 90), "60 true")
+eq("restore: 60 Hz back to the 60 Hz chosen in Steam", plan(60, 60, 90), "60 false")
+eq("restore: the rate before unknown", plan(48, false, 90), "0 true")
+eq("restore: nothing asked for", plan(nil, 90, 90), "0 false")
+-- opening a video (D103): the rate it switches from
+eq("rate in effect: the one asked for", display.rate_in_effect(48, false, 90), 48)
+eq("rate in effect: native at first", display.rate_in_effect(nil, false, 90), 90)
+eq("rate in effect: native, the rate before was the highest", display.rate_in_effect(nil, 90, 90), 90)
+eq("rate in effect: back to the 60 Hz chosen in Steam", display.rate_in_effect(nil, 60, 90), 60)
+check("restore: a dark moment only on a Deck OLED", display.switch_blanks({device = "deck-oled"})
+    and not display.switch_blanks({device = "deck-lcd"}) and not display.switch_blanks({device = "tv"}))
 
 -- library ------------------------------------------------------------------
 eq("display_name clean", library.display_name("The.Movie.2019.1080p.mkv", false, true), "The Movie 2019 1080p")
@@ -447,6 +465,19 @@ library.sort_entries(ents, "date")
 eq("sort by date", ents[2].label, "E2 · Two")
 
 -- lists of online videos: list order or date (D100) ---------------------------
+do
+    -- back from a video (D102): ready but not drawn while the screen goes dark
+    local Browser = require "dvp.browser"
+    local b = setmetatable({active = true, dark = true,
+        marquee = {begin = function() error("drawn while dark") end}}, Browser)
+    check("library not drawn while dark", pcall(Browser.render, b))
+    local drawn = 0
+    b.render = function() drawn = drawn + 1 end
+    b:reveal()
+    b:reveal()
+    check("library drawn once, when revealed", drawn == 1 and not b.dark)
+end
+
 do
     local function labels(list)
         local out = {}

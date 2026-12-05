@@ -131,19 +131,31 @@ Responsibilities:
     server's own 90 % threshold), and keeps a local copy under
     `backend.recent_key(item)` with the label for *Recently played* (D50).
   - `on_preloaded` hook: `subtitles:load_stored(path)` adds subtitles
-    downloaded earlier for this video before track selection (D28).
+    downloaded earlier for this video before track selection (D28). First
+    it puts up the black layer (z 70) where a refresh switch may follow
+    (Deck OLED, matching on), D103.
   - `on_unload` hook: `save_progress()` + flush. Properties are still
     readable here, for every end reason.
   - `start-file`: switch to the player screen. If the library never started
     playback (`state.from_ui` false), the session is external
     (`state.external`, D21).
   - `file-loaded`: remember the path, refresh-rate match on `container-fps`,
-    `player:on_file_loaded()`, "Resumed at" toast.
+    `player:on_file_loaded()`, "Resumed at" toast. When the match changes
+    the rate on a Deck OLED, `open_in_dark()`: paused under the black
+    layer for `RETURN_DARK` (`state.opening_wait` = {timer, paused});
+    otherwise the layer comes off. `end_open_wait()` (timer, any button
+    first, `start-file`, `end-file`) clears it and unpauses if it paused
+    (D103).
   - `end-file` with `reason == "error"`: toast.
   - `idle-active` true: external session → quit; otherwise back to the
     browser, restore the refresh rate, move the cursor to the last played
-    file.
-  - `pause`: save on pause; tell the player (overlay stays while paused).
+    file. After a switch that blanks the screen (Deck OLED), the library
+    is shown dark (`browser:show(select, true)`: ready, not drawn) and
+    revealed after `RETURN_DARK` = 1.2 s (`state.returning`: the timer;
+    a button reveals it at once and then goes to the browser;
+    `start-file` cancels it), D102.
+  - `pause`: save on pause (not the opening wait's, D103); tell the player
+    (overlay stays while paused).
   - `osd-dimensions`: re-render everything (resolution changes, e.g. dock
     or undock).
   - `shutdown`: final save and refresh restore (Steam "Exit game" sends
@@ -358,7 +370,11 @@ picture, D45), rounded down to even sizes. `from_screenshot(shot)` reads a `scre
   (D69); `rematch(fps, on_result)` asks again only if that rate calls for
   another refresh rate.
 - `parse_rates("45-90" | "48,60,72")`, `choose_rate(fps, rates, prefer)`,
-  `parse_helper_info(text)` (pure, unit-tested).
+  `parse_helper_info(text)`, `restore_plan(current_hz, original_hz,
+  max_hz)` → the rate `restore()` asks for (0: native) and whether it
+  changes the rate, `rate_in_effect(current_hz, original_hz, max_hz)` →
+  the rate the display is at (the one asked for, else the one given
+  back) (pure, unit-tested).
 - `get_root_cardinal(name)`: X11 root property read via LuaJIT FFI
   (`libX11.so.6`), falling back to `xprop`; returns a number, `false`
   (unset) or `nil` (error).
@@ -366,10 +382,13 @@ picture, D45), rounded down to even sizes. `from_screenshot(shot)` reads a `scre
   `requested_hz`, `actual_hz` (confirmed by gamescope), `original_hz`.
   `apply_profile()` applies `dvp-quality-*` and display-resample (HDR off: `dvp/hdr.lua`).
   `match(fps, on_result)` runs `dvp-gamescope-refresh info`, chooses a rate,
-  sends `set HZ` and schedules `verify()` (2 s) which reads
+  sends `set HZ` (returns it, and whether it changes the rate, D103) and
+  schedules `verify()` (2 s) which reads
   `GAMESCOPE_DISPLAY_REFRESH_RATE_FEEDBACK` and calls `on_result`.
   `current_hz()` reads the live rate. `reassert(on_result)` re-sends when the
-  live rate drifted. `restore()` asks for the previous rate or native.
+  live rate drifted. `restore()` asks for the previous rate or native and
+  returns whether the rate changes (D102); `switch_blanks()`: a switch
+  blanks the screen a moment (Deck OLED).
   `refresh_possible` (gamescope + helper work) vs `refresh_on` (user
   choice); `set_matching(on, fps, on_result)` is the menu toggle.
   `verified`: true / false / nil (nil = feedback unreadable, the Deck case).
@@ -1141,8 +1160,9 @@ State: `stack` of locations `{path, label, is_root?}`, `entries`,
   only while open), `plex_account_menu()`, `jellyfin_add()` (servers found
   on the LAN and in config.ini), `jellyfin_sign_in(server)` (Quick Connect
   code + QR, polls every 3 s only while open), `jellyfin_menu()` /
-  `jellyfin_server_menu(s)` (sign out); `show(select)` puts the cursor on
-  a path once the listing is there. Server sources show "Plex" /
+  `jellyfin_server_menu(s)` (sign out); `show(select, dark)` puts the cursor on
+  a path once the listing is there; with `dark` nothing is drawn until
+  `reveal()` (back from a video while the screen switches, D102). Server sources show "Plex" /
   "Jellyfin" before the chevron.
 - `render()`: background, header (title, breadcrumb, counts), rows
   (`draw_row()`; header entries as a small caption with a rule) (icon:

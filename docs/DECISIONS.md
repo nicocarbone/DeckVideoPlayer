@@ -3474,3 +3474,115 @@ confirmed: five fixed, one partly (two of its three notes declined).
   3` through the Flatpak still ends `ok`, and a deleted trace fails the
   step with its message about 5 s in. The owner tried the test build on
   a Deck before v0.10.3.
+
+## D102. Back from a video: the library after the refresh switch
+
+- **Reported** (a user, Deck OLED, relayed by the owner): leaving a
+  video, the library shows, then the screen goes black for about a
+  second, which looks like a fault. The user guessed the refresh rate
+  going back, and asked for the black to come before the library.
+- **Cause:** the idle handler gave the rate back (`display:restore()`,
+  `set 0` or the rate from before) and drew the library at once.
+  gamescope switches only once the rate asked for has been steady for
+  600 ms, so the switch, which blanks the OLED's screen (as D70 already
+  assumed), came after the library was on screen.
+- **Now:** when the rate really changes (`restore_plan`: the rate in
+  effect, the request or what gamescope said it is at, differs from the
+  one going back) and the device is a Deck OLED (`switch_blanks()`), the
+  library gets ready at once (listing, cursor on the video just left)
+  but is drawn only after 1.2 s (`RETURN_DARK` in main.lua,
+  `browser:show(select, dark)` / `reveal()`), with the screen dark, past
+  the 0.6 s where the switch starts. Drawn while the screen is off, it
+  shows when it comes back: one dark moment, then the library, no flash
+  in between. The time to the library is about what it was (the black
+  was there anyway); only if the switch is over in less than 1.2 s does
+  it come a little later. A video starting meanwhile cancels the wait.
+- **A button during the wait** shows the library and does what it does
+  there (Down moves to the next episode, A plays). The first version
+  only showed the library; the owner preferred not losing quick
+  presses: the cursor is where the user left it, so acting on a screen
+  not drawn yet surprises no one, and it is what happened before, when
+  the library showed at once. Being ready at once also means a press
+  never waits for the listing more than it did before.
+- **Toasts aren't held** (e.g. a download finishing in that second): one
+  would show on the dark screen and blank with the switch, as the
+  whole library did before; rare, and not worth holding them too.
+- **Refresh matching untouched:** the same requests at the same moments;
+  only the library's drawing waits, and `restore()` says whether the
+  rate changes. A 30 fps video on the OLED's native 90 Hz, a request
+  gamescope turned down where its answer is readable, matching off, an
+  external screen: no switch, no wait.
+- **Only the Deck OLED:** the report is from one, and the black is a
+  property of the panel's switch. On a Deck LCD the switch is not known
+  to blank the screen; waiting there would add a dark second for
+  nothing, so it keeps showing the library at once unless a test shows
+  the same black.
+- **Not done:** asking for the rate earlier (when B is pressed, before
+  unloading) gains a few milliseconds of the 600 and still switches
+  under the library; knowing when the switch is over isn't possible on
+  a Deck (gamescope's feedback is only on Steam's X server, D31).
+- **Tested:** unit tests (`restore_plan`: back to native or to the rate
+  chosen in Steam, no change, the rate before unknown; `switch_blanks`
+  per device). In headless gamescope with forced rates (`RATES=`) and
+  `DEVICE=`: like a Deck OLED (two Xwayland servers, so the answer is
+  unreadable), the screen was dark 0.4 s after stopping a video and the
+  library there at 1.6 s; Down 0.3 s after stopping showed it at once
+  with the cursor on the next video; a Deck LCD, and a request gamescope
+  turned down (readable answer), showed it at once. Unit tests: nothing
+  drawn while dark, drawn once when revealed. The black itself can only
+  be seen on a Deck OLED: the owner tried the first test build there
+  (the exit looked right) and then reported the same black when a video
+  opens: D103.
+
+## D103. Opening a video: dark and paused during the refresh switch
+
+- **Reported** (the owner, Deck OLED, trying D102's test build): opening
+  a video that changes the refresh rate (e.g. 90 to 60 Hz), the screen
+  goes blank a split second after the video shows. It has been so since
+  refresh matching (D31): the request is sent at file-loaded, gamescope
+  switches 0.6 s later, and the video keeps playing while the screen is
+  dark, so about a second of it is lost too.
+- **Now**, on a Deck OLED (`switch_blanks()`, as in D102) when the
+  request changes the rate (`match()` returns it as a second value: the
+  rate asked for against `rate_in_effect()`, the one requested before
+  or, after a restore, the one given back): the video opens paused under
+  a black layer above everything (z 70: video, controls, toasts) for the
+  same 1.2 s as D102, then plays. One dark moment, then the video from
+  where it started; nothing plays unseen. A video already paused stays
+  paused.
+- **No first frame before the black:** mpv shows frames without waiting
+  for the script's file-loaded handler (in headless gamescope, the first
+  frame was on screen 0.15 s after A). So the layer goes up earlier, in
+  the `on_preloaded` hook (the file is open, no decoder yet), whenever a
+  switch may follow (Deck OLED, matching possible and on), and comes off
+  at file-loaded when the rate doesn't change. The slow part of opening
+  (a server's answer, yt-dlp) comes before that hook, so "Opening…"
+  still shows; a local file opens dark for the few milliseconds it
+  takes, as before.
+- **A button during the wait** ends it and does what it does (A pauses,
+  B stops, a seek seeks), as in D102.
+- **Not a user's pause:** the pause observer saves progress and reports
+  "paused" to Plex or Jellyfin on a pause; it skips that while the wait
+  is on (`state.opening_wait`), so a server doesn't see every video
+  start paused. The unpause at the end goes through the observer as
+  usual (keep-awake on, the controls' timer re-armed, `reassert()`
+  sending the same rate again, which gamescope ignores when unchanged).
+- **The wait ends** by its timer, a button, the next file starting or
+  the file ending (each unpauses if the wait paused it, so a pause can't
+  carry over to the next file).
+- **Refresh matching untouched:** the same requests at the same moments;
+  `match()` only also says whether the rate changes. Not covered: the
+  rate set again when deinterlacing doubles it (D69, a second switch a
+  moment later on old interlaced video), the matching switch in the
+  Video menu, a video with no frame rate going back to native. Assumed:
+  with the rate before unknown (game mode), the display was at its
+  highest rate, as `restore()` leaves it; a Deck set to 60 Hz in Steam
+  opening a 60 fps video gets a dark second it didn't need.
+- **Tested:** unit tests (`rate_in_effect`). In headless gamescope with
+  `RATES=48,50,60,90` and `DEVICE=deck-oled` (two Xwayland servers),
+  opening a 25 fps film: black right after A (0.05, 0.15 and 0.3 s),
+  paused at 0.04 s, then playing; A during the wait: shown paused at
+  0:00; reopening it from D102's wait after leaving: dark, then
+  playing. A Deck LCD, and `RATES=48,50` (50 Hz already in effect): it
+  plays at once. The owner tried the second test build on a Deck OLED:
+  it works (opening and leaving).

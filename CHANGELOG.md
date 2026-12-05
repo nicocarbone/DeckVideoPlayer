@@ -5,6 +5,22 @@ text of its GitHub release (CI extracts it, see `docs/DEVELOPMENT.md` §7),
 so write it for people installing the app, and add one for every release.
 Design details behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
+## v0.10.4 (unreleased)
+
+### Fixed
+
+- **A black flash after leaving a video** on a Steam Deck OLED: the
+  library showed, then the screen went black for about a second while
+  the display went back to its usual refresh rate. The screen now stays
+  dark until that switch is under way, and the library appears when it
+  comes back. A button pressed meanwhile shows the library right away
+  and does what it does there, so quick presses aren't lost.
+- **A black flash just after a video starts** on a Steam Deck OLED,
+  when it changes the refresh rate: the video showed, went black for
+  about a second while it kept playing, then came back. It now starts
+  dark and paused, and plays once the switch is under way, so nothing
+  of it is missed. A button pressed meanwhile starts it right away.
+
 ## v0.10.3 (2026-12-03)
 
 ### New

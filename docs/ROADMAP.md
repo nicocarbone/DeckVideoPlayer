@@ -292,6 +292,17 @@ with the undated, feeds and lookups that got no answer asked again the
 next time a list is shown (a Deck waking offline), stopped runs draw
 nothing.
 
+v0.10.4 (in progress): leaving a video on a Deck OLED showed the library,
+then a black second when the refresh rate went back (gamescope switches
+600 ms after the request). The library now waits 1.2 s, dark, after a
+switch on a Deck OLED, so it appears when the screen comes back; a
+button shows it at once and acts (D102, reported by a user). The
+owner found the same black when a video opens with a switch: it now
+opens paused under a black layer for the same 1.2 s, put up before
+its first frame, then plays (D103). Refresh matching itself unchanged.
+Checked in headless gamescope; the owner tried the test builds on a
+Deck OLED.
+
 v0.11.0 (planned): the first version published in the app's own Flatpak
 repository on GitHub Pages (D81), so installs update themselves (moved
 from v0.9.0 by the owner, then planned for v0.10.0, released without it):
