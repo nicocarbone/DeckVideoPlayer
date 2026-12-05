@@ -76,7 +76,7 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   tests: `dev-run.sh` and `headless-run.sh` use `.dev/`;
   `steam_shortcut.py` should be tested against a fake `HOME`.
 
-## Current state (2026-12-03, v0.10.3)
+## Current state (2026-12-05, v0.10.4)
 
 - v0.1.0: local folders + removable media, resume, watched markers,
   refresh-rate matching, HDR passthrough, track menus, Flatpak + SteamOS
@@ -301,6 +301,21 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   is shown, stopped runs draw nothing. `LIST_SORT=` in
   `tools/headless-run.sh`. Tested in headless gamescope and the Flatpak
   with real YouTube; the owner tried the test build on a Deck.
+- v0.10.4 (2026-12-05, D102–D104): a refresh switch blanks a Deck OLED's
+  screen for about a second, 0.6 s after the request. Leaving a video,
+  the library is ready at once but drawn after 1.2 s
+  (`browser:show(select, dark)`); a video that switches opens paused
+  under a black layer for 1.2 s (put up in `on_preloaded`,
+  `state.opening_wait`). A button ends either wait and acts. Only on a
+  Deck OLED (`switch_blanks()`) when the rate really changes
+  (`restore()` and `match()` say so); requests unchanged. Eighteenth
+  audit (ISSUES.md Part XVIII) fixed in D104: no re-request after the
+  wait, toasts held until the video shows, the helper reads every rate
+  (64 before), the next episode at the same rate keeps
+  `display-fps-override`; docking corner cases and VRR declined.
+  Tested in headless gamescope and the Flatpak (`DEVICE=deck-oled`,
+  `RATES=`, `XWAYLAND2=1`; the blank itself can't be seen there); the
+  owner tried the test builds on a Deck OLED.
 - Planned: see `docs/ROADMAP.md`. Next, in order: rename library sources
   (the UI's first text field), in-app SMB (libsmb2 helper), NFS,
   copies from network shares, next episode from *Continue watching*.

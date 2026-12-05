@@ -3659,4 +3659,5 @@ or change the helper's requests on hardware we can't test is declined.
   gamescope (`DEVICE=deck-oled`, `RATES=48,50,60,90`): no second
   request after the opening wait; "Resumed at" shown after it (an
   external open of a video with a resume point); B during the wait:
-  the video plays without its controls, a second B stops.
+  the video plays without its controls, a second B stops. The owner
+  tried the test build on a Deck OLED before v0.10.4.

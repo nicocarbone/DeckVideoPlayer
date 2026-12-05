@@ -292,7 +292,7 @@ with the undated, feeds and lookups that got no answer asked again the
 next time a list is shown (a Deck waking offline), stopped runs draw
 nothing.
 
-v0.10.4 (in progress): leaving a video on a Deck OLED showed the library,
+v0.10.4 (released 2026-12-05): leaving a video on a Deck OLED showed the library,
 then a black second when the refresh rate went back (gamescope switches
 600 ms after the request). The library now waits 1.2 s, dark, after a
 switch on a Deck OLED, so it appears when the screen comes back; a

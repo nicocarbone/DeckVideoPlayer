@@ -60,6 +60,11 @@
   <url type="donation">https://ko-fi.com/nicocarbone</url>
   <releases>
     <!-- Set the date when tagging the release (docs/DEVELOPMENT.md §7). -->
+    <release version="0.10.4" date="2026-12-05">
+      <description>
+        <p>On a Steam Deck OLED, the black moment of a refresh-rate switch no longer comes after the library or the video has shown: the screen stays dark until the switch, and a video starting waits for it instead of playing unseen.</p>
+      </description>
+    </release>
     <release version="0.10.3" date="2026-12-03">
       <description>
         <p>Lists of online videos sorted by date with Y, so the channels with new videos come first, and playlists and channels checked again after the connection comes back.</p>
