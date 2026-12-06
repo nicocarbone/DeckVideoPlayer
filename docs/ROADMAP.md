@@ -308,6 +308,15 @@ hidden too, no black layer on a screen of one rate, all of a display's
 rates read (64 before), the next episode at the same rate keeps mpv's
 display rate; docking corner cases and VRR declined.
 
+v0.10.5 (in progress), asked for by a user: **partly watched shows and
+seasons** on Plex and Jellyfin show their watched episodes ("4 of 15")
+with a bar like a started video (D105). Plex's listings already carry
+the counts; Jellyfin's are asked for one more field
+(`RecursiveItemCount`). Folders on this device, network shares, DLNA
+and lists left out (counting means listing every folder inside).
+Checked in headless gamescope against the owner's test servers
+(read-only); the owner tried the test build on a Deck.
+
 v0.11.0 (planned): the first version published in the app's own Flatpak
 repository on GitHub Pages (D81), so installs update themselves (moved
 from v0.9.0 by the owner, then planned for v0.10.0, released without it):

@@ -531,7 +531,9 @@ leading `/`, URL-path characters only; entries failing it are dropped);
 `pick_candidate(results, n)`; `auth_url(client_id, code)` (QR sign-in, D38);
 `item_label(md, kind)`; `item_state(md)` →
 `{pos, duration, watched}` (same rules as resume.json: no position under
-30 s, near the end = watched); `entries_from(container, base, machine, kind)`
+30 s, near the end = watched); `folder_state(md)` (a show's or season's
+`leafCount` / `viewedLeafCount` → `{watched}`, `{seen, total}` when partly
+watched, D105, or nil); `entries_from(container, base, machine, kind)`
 → browser entries (sections, shows → `/allLeaves` for one season, kind
 `seasons`/`episodes` for their listings, which keep the server's order;
 movies/episodes with `path` = direct-play URL and `server = {backend =
@@ -639,6 +641,10 @@ prefix), `auth_header(device, device_id, token)`, `parse_discovery(text)`
 (dvp-discover output → `{id, name, url}`, checked, one per id and address,
 at most `MAX_ANSWERS` = 16),
 `item_state(it)` (ticks → `{pos, duration, watched}`, rules as Plex),
+`folder_state(it)` (a series or season: `UserData.Played` → `{watched}`;
+`RecursiveItemCount` and `UserData.UnplayedItemCount` → `{seen, total}`
+when partly watched, D105; the field is asked for in `items` and
+`seasons` listings),
 `date_key(iso)`, `item_label(it, kind)`, `stream_url(base, id)`,
 `entries_from(items, base, server_id, kind)` (libraries, folders, series →
 `seasons` or `series_episodes` for one season, seasons → `episodes`;
@@ -1176,7 +1182,8 @@ State: `stack` of locations `{path, label, is_root?}`, `entries`,
 - `render()`: background, header (title, breadcrumb, counts), rows
   (`draw_row()`; header entries as a small caption with a rule) (icon:
   folder / server / SD card / drive / video, label, status: chevron / ✓ / progress
-  bar + time; a video's date and length, `row_meta(seconds, date, now)`
+  bar + time; a partly watched server show or season: "4 of 15" and a bar
+  (`state = {seen, total}`, D105); a video's date and length, `row_meta(seconds, date, now)`
   from pure `entry_seconds(e, state)` (the item's own length first, D95),
   unless a progress bar shows; a playlist's or channel's new videos and
   newest date, pure `list_meta(news, more, date, now)`, after a dot when

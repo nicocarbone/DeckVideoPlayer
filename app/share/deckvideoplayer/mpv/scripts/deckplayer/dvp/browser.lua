@@ -1521,6 +1521,17 @@ function M:draw_row(a, e, x0, x1, y, sel)
         if e.state and e.state.watched then
             a:icon_check(rx - 40, cy, 24, {color = sel and t.text or t.good, inner = sel and t.accent or t.bg})
             status_w = 62
+        elseif e.state and e.state.seen and e.state.total then
+            -- A partly watched show or season (D105): episodes watched, with
+            -- a bar like a video's progress.
+            local bw = 110
+            local bx = rx - 30 - bw
+            local frac = util.clamp(e.state.seen / e.state.total, 0, 1)
+            a:rect(bx, cy - 3, bw, 6, {radius = 3, color = sel and t.text or t.dim, opacity = sel and 0.35 or 0.6})
+            a:rect(bx, cy - 3, math.max(6, bw * frac), 6, {radius = 3, color = sel and t.text or t.accent})
+            local label = e.state.seen .. " of " .. e.state.total
+            a:text(bx - 14, cy, label, {size = 18, align = 6, color = sel and t.text or t.subtext})
+            status_w = rx - (bx - 14) + ui.text_width(label, 18)
         end
         -- A playlist's or channel's new videos (D99): a dot, then the text.
         local meta = e.list and M.list_meta(e.news, e.more_news, e.date, os.time())

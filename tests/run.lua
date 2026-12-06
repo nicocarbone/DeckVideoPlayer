@@ -728,6 +728,16 @@ eq("plex season lists episodes", Plex.entries_from({Metadata = {
     {type = "season", title = "Book Two", index = 2, key = "/library/metadata/10/children"}}},
     "https://srv", "m1", "seasons")[1].server.kind, "episodes")
 check("plex watched show", pents[4].state and pents[4].state.watched)
+-- partly watched shows and seasons (D105)
+local function fstate(st) return st and (st.watched and "watched" or (st.seen .. "/" .. st.total)) or "none" end
+eq("plex folder: some watched", fstate(Plex.folder_state({leafCount = 13, viewedLeafCount = 2})), "2/13")
+eq("plex folder: all watched", fstate(Plex.folder_state({leafCount = 4, viewedLeafCount = 4})), "watched")
+eq("plex folder: none watched", fstate(Plex.folder_state({leafCount = 13, viewedLeafCount = 0})), "none")
+eq("plex folder: no counts", fstate(Plex.folder_state({})), "none")
+eq("plex folder: empty", fstate(Plex.folder_state({leafCount = 0, viewedLeafCount = 0})), "none")
+eq("plex partly watched season entry", fstate(Plex.entries_from({Metadata = {
+    {type = "season", title = "Season 2", index = 2, key = "/library/metadata/10/children",
+     leafCount = 10, viewedLeafCount = 3}}}, "https://srv", "m1", "seasons")[1].state), "3/10")
 local subs = Plex.external_subtitles({Media = {{Part = {{Stream = {
     {streamType = 3, codec = "srt", key = "/library/streams/5", languageTag = "en", displayTitle = "English"},
     {streamType = 3, codec = "vobsub"}, {streamType = 2, key = "/x"},
@@ -1098,6 +1108,20 @@ check("jf movie", not jm.is_dir and jm.path == "http://192.168.1.20:8096/Videos/
     and jm.server.key == IID and jm.server.rating_key == IID and jm.server.duration == 6000000
     and jm.server.title == "Film (1999)" and jm.mtime == 20240501120000 and jm.name == "film")
 eq("jf listing root", JF.listing_path({kind = "root"}, "U"), "/UserViews?userId=U")
+-- partly watched series and seasons (D105): their episode count asked for
+check("jf listing of a library: episode counts", JF.listing_path({kind = "items", key = SER}, "U")
+    :find("RecursiveItemCount", 1, true) ~= nil)
+check("jf listing of seasons: episode counts", JF.listing_path({kind = "seasons", key = SER}, "U")
+    :find("RecursiveItemCount", 1, true) ~= nil)
+eq("jf folder: some watched", fstate(JF.folder_state({RecursiveItemCount = 5, UserData = {UnplayedItemCount = 3}})), "2/5")
+eq("jf folder: played", fstate(JF.folder_state({UserData = {Played = true}})), "watched")
+eq("jf folder: none unplayed", fstate(JF.folder_state({RecursiveItemCount = 5, UserData = {UnplayedItemCount = 0}})), "watched")
+eq("jf folder: none watched", fstate(JF.folder_state({RecursiveItemCount = 5, UserData = {UnplayedItemCount = 5}})), "none")
+eq("jf folder: no count", fstate(JF.folder_state({UserData = {UnplayedItemCount = 3, PlayedPercentage = 40}})), "none")
+eq("jf folder: no user data", fstate(JF.folder_state({RecursiveItemCount = 5})), "none")
+eq("jf partly watched series entry", fstate(JF.entries_from({{Id = SER, Type = "Series", IsFolder = true, Name = "Show",
+    ChildCount = 2, RecursiveItemCount = 20, UserData = {UnplayedItemCount = 12, PlayedPercentage = 40}}},
+    "http://192.168.1.20:8096", SID, "items")[1].state), "8/20")
 eq("jf listing episodes", JF.listing_path({kind = "episodes", key = SEA, series = SER}, "U"),
    "/Shows/" .. SER .. "/Episodes?userId=U&SeasonId=" .. SEA .. "&Fields=DateCreated,SortName,ChildCount&EnableImages=false")
 check("jf listing nextup", JF.listing_path({kind = "nextup"}, "U"):find("EnableResumable=false", 1, true) ~= nil)

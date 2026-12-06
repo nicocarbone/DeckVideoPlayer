@@ -44,6 +44,9 @@ local TICKS = 1e7
 local PROBE_TIMEOUT = 3
 -- Fields the listings need besides the defaults (UserData is included).
 local FIELDS = "Fields=DateCreated,SortName,ChildCount&EnableImages=false"
+-- Listings that may hold series or seasons: also their episode count, for
+-- a partly watched one (D105).
+local FIELDS_FOLDERS = "Fields=DateCreated,SortName,ChildCount,RecursiveItemCount&EnableImages=false"
 -- Library kinds that hold no videos.
 local SKIP_COLLECTIONS = {music = true, books = true, photos = true, livetv = true}
 
@@ -170,6 +173,19 @@ function M.stream_url(base, id)
     return base .. "/Videos/" .. id .. "/stream?static=true"
 end
 
+-- Pure: a series' or season's state from its user data: {watched}, or
+-- {seen, total} when some of its episodes are watched (D105; total:
+-- RecursiveItemCount, asked for in folder listings), else nil.
+function M.folder_state(it)
+    local ud = type(it.UserData) == "table" and it.UserData or {}
+    if ud.Played == true then return {watched = true} end
+    local total, unplayed = tonumber(it.RecursiveItemCount), tonumber(ud.UnplayedItemCount)
+    if not (total and unplayed) or total < 1 or unplayed >= total then return nil end
+    if unplayed < 1 then return {watched = true} end
+    total, unplayed = math.floor(total), math.floor(unplayed)
+    return {seen = total - unplayed, total = total}
+end
+
 -- Pure: browser entries from a list of Jellyfin items (BaseItemDto).
 -- `base` is the server's URL, `server_id` its id, `kind` the listing's.
 function M.entries_from(items, base, server_id, kind)
@@ -193,9 +209,7 @@ function M.entries_from(items, base, server_id, kind)
                 e.is_dir = true
                 e.path = "jellyfin://" .. server_id .. "/" .. ref.kind .. "/" .. id
                 e.server = ref
-                if (t == "Series" or t == "Season") and type(it.UserData) == "table" and it.UserData.Played then
-                    e.state = {watched = true}
-                end
+                if t == "Series" or t == "Season" then e.state = M.folder_state(it) end
                 out[#out + 1] = e
             elseif it.IsFolder ~= true and it.MediaType == "Video" then
                 e.is_dir = false
@@ -228,12 +242,12 @@ function M.listing_path(loc, user)
     if k == "ondeck" then return "/UserItems/Resume?" .. u .. "&MediaTypes=Video&" .. FIELDS end
     -- Without resumable episodes: those are in "Continue watching".
     if k == "nextup" then return "/Shows/NextUp?" .. u .. "&EnableResumable=false&" .. FIELDS end
-    if k == "seasons" then return "/Shows/" .. loc.key .. "/Seasons?" .. u .. "&" .. FIELDS end
+    if k == "seasons" then return "/Shows/" .. loc.key .. "/Seasons?" .. u .. "&" .. FIELDS_FOLDERS end
     if k == "series_episodes" then return "/Shows/" .. loc.key .. "/Episodes?" .. u .. "&" .. FIELDS end
     if k == "episodes" then
         return "/Shows/" .. loc.series .. "/Episodes?" .. u .. "&SeasonId=" .. loc.key .. "&" .. FIELDS
     end
-    return "/Items?" .. u .. "&ParentId=" .. loc.key .. "&SortBy=SortName&" .. FIELDS
+    return "/Items?" .. u .. "&ParentId=" .. loc.key .. "&SortBy=SortName&" .. FIELDS_FOLDERS
 end
 
 -- Text subtitle formats the server can hand out as files mpv reads.

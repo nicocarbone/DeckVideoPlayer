@@ -177,6 +177,15 @@ function M.item_state(md)
     return state
 end
 
+-- Pure: a show's or season's state from its episode counts: {watched}
+-- when all are watched, {seen, total} when some are (D105), else nil.
+function M.folder_state(md)
+    local total, seen = tonumber(md.leafCount), tonumber(md.viewedLeafCount)
+    if not (total and seen) or total < 1 or seen < 1 then return nil end
+    if seen >= total then return {watched = true} end
+    return {seen = math.floor(seen), total = math.floor(total)}
+end
+
 -- Pure: browser entries from a Plex MediaContainer. `base` is the server's
 -- current URL, `machine` its id, `kind` the kind of listing.
 function M.entries_from(container, base, machine, kind)
@@ -207,9 +216,7 @@ function M.entries_from(container, base, machine, kind)
             -- (rating_key: the whole show or season can be marked, D94.)
             e.server = {backend = M.ID, machine = machine, key = key, kind = child_kind,
                         rating_key = tostring(md.ratingKey or ""):match("^%d+$")}
-            if md.leafCount and md.viewedLeafCount and md.leafCount > 0 and md.viewedLeafCount >= md.leafCount then
-                e.state = {watched = true}
-            end
+            e.state = M.folder_state(md)
             out[#out + 1] = e
         elseif md.type ~= "show" and md.type ~= "season" then
             local media = md.Media and md.Media[1]

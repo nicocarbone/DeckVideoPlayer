@@ -5,6 +5,17 @@ text of its GitHub release (CI extracts it, see `docs/DEVELOPMENT.md` §7),
 so write it for people installing the app, and add one for every release.
 Design details behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
+## v0.10.5 (unreleased)
+
+### New
+
+- **Partly watched shows and seasons** on Plex and Jellyfin servers
+  show how many of their episodes have been watched ("4 of 15"), with a
+  bar like a video you have started. Fully watched ones keep their
+  check mark. Shows and seasons in folders (on this device, network
+  shares, DLNA servers) don't show it: counting them would mean opening
+  every folder inside.
+
 ## v0.10.4 (2026-12-05)
 
 ### Fixed

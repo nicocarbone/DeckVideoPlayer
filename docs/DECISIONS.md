@@ -3661,3 +3661,42 @@ or change the helper's requests on hardware we can't test is declined.
   external open of a video with a resume point); B during the wait:
   the video plays without its controls, a second B stops. The owner
   tried the test build on a Deck OLED before v0.10.4.
+
+## D105. Partly watched shows and seasons
+
+- **Problem** (a user): a fully watched show or season gets a green check
+  (D94), a partly watched one nothing. They asked for a grey pill.
+- **Choice:** a Plex or Jellyfin show or season with some, not all, of
+  its episodes watched shows "4 of 15" and a bar before the chevron, the
+  bar an in-progress video shows (110 px, accent fill). Counts rather than
+  a plain pill: the same space says how far along, and it reads like the
+  episode rows inside. Grey text and track, so the check of a finished
+  one still stands out; white when selected, like the other statuses.
+- **Where the counts come from:** Plex's show and season listings already
+  carry `leafCount` and `viewedLeafCount` (the check used them);
+  `folder_state(md)` also returns `{seen, total}`. Jellyfin has
+  `UserData.UnplayedItemCount` but no total unless asked:
+  `RecursiveItemCount` joins the `Fields` of the `items` and `seasons`
+  listings (`FIELDS_FOLDERS`); episode listings are unchanged. On the
+  owner's test server the listings took the same time with it.
+  `PlayedPercentage` comes without it, but gives no count. No new
+  requests on either server; the counts are as fresh as the listing,
+  which is fetched each time it shows (back from an episode included).
+- **Rules:** nothing when no episode is finished (a started one doesn't
+  count, as on the servers), the check when all are (Jellyfin: also
+  `Played`), counts in between; missing or odd numbers show nothing, as
+  before. Marks (D94) still leave `{watched}` or nothing, and the
+  folder menu already offers both marks for anything not fully watched.
+- **Left out:** folders on this device and on network shares, DLNA
+  containers and lists of online videos. Their watched state is per
+  video (resume.json), so a count would mean listing every folder inside
+  whenever a listing shows; network folders are never walked for that
+  (D64). Local folders could follow if asked for.
+- **Patch release (v0.10.5):** display only, plus one field in Jellyfin
+  listings; no settings, no new requests, nothing stored.
+- **Tested:** unit tests for both `folder_state` (some, all, none,
+  missing counts, Jellyfin without the field), Plex and Jellyfin entries
+  and the Jellyfin listing paths. In headless gamescope against the
+  owner's Plex and Jellyfin test servers, read-only: lists of shows and
+  of seasons at 1280×800 and 3840×2160, rows selected and not, also in
+  the Flatpak. The owner tried the test build on a Deck.
