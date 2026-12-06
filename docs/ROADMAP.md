@@ -308,7 +308,7 @@ hidden too, no black layer on a screen of one rate, all of a display's
 rates read (64 before), the next episode at the same rate keeps mpv's
 display rate; docking corner cases and VRR declined.
 
-v0.10.5 (in progress), asked for by a user: **partly watched shows and
+v0.10.5 (released 2026-12-06), asked for by a user: **partly watched shows and
 seasons** on Plex and Jellyfin show their watched episodes ("4 of 15")
 with a bar like a started video (D105). Plex's listings already carry
 the counts; Jellyfin's are asked for one more field

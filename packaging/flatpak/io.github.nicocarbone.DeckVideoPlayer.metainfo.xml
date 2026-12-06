@@ -60,6 +60,11 @@
   <url type="donation">https://ko-fi.com/nicocarbone</url>
   <releases>
     <!-- Set the date when tagging the release (docs/DEVELOPMENT.md §7). -->
+    <release version="0.10.5" date="2026-12-06">
+      <description>
+        <p>Partly watched shows and seasons on Plex and Jellyfin servers show how many of their episodes have been watched, with a progress bar.</p>
+      </description>
+    </release>
     <release version="0.10.4" date="2026-12-05">
       <description>
         <p>On a Steam Deck OLED, the black moment of a refresh-rate switch no longer comes after the library or the video has shown: the screen stays dark until the switch, and a video starting waits for it instead of playing unseen.</p>

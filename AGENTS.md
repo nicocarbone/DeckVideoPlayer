@@ -76,7 +76,7 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   tests: `dev-run.sh` and `headless-run.sh` use `.dev/`;
   `steam_shortcut.py` should be tested against a fake `HOME`.
 
-## Current state (2026-12-05, v0.10.4)
+## Current state (2026-12-06, v0.10.5)
 
 - v0.1.0: local folders + removable media, resume, watched markers,
   refresh-rate matching, HDR passthrough, track menus, Flatpak + SteamOS
@@ -316,6 +316,14 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   Tested in headless gamescope and the Flatpak (`DEVICE=deck-oled`,
   `RATES=`, `XWAYLAND2=1`; the blank itself can't be seen there); the
   owner tried the test builds on a Deck OLED.
+- v0.10.5 (2026-12-06, D105): partly watched Plex and Jellyfin shows and
+  seasons show "4 of 15" and a bar (`folder_state()` in `dvp/plex.lua`
+  and `dvp/jellyfin.lua`, `state = {seen, total}` drawn in
+  `draw_row()`); Jellyfin's `items` and `seasons` listings ask for
+  `RecursiveItemCount`. Local folders, shares, DLNA and lists left out
+  (counting means listing every folder inside). Asked for by a user;
+  checked read-only against the owner's test servers in headless
+  gamescope and the Flatpak; the owner tried the test build on a Deck.
 - Planned: see `docs/ROADMAP.md`. Next, in order: rename library sources
   (the UI's first text field), in-app SMB (libsmb2 helper), NFS,
   copies from network shares, next episode from *Continue watching*.
