@@ -229,10 +229,10 @@ modules:
       - install -Dm755 yt-dlp ${FLATPAK_DEST}/bin/yt-dlp
     sources:
       - type: file
-        url: https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp
-        sha256: e8665ed64d6b9172773e812f891fb707a0cb1ee8d9ef4fc1acb00cabee4c5256
+        url: https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp
+        sha256: 72dc239eb5d7706361f166198753981d5353ef2d44672d0a5034a57ce595b26d
       - type: file
-        url: https://raw.githubusercontent.com/yt-dlp/yt-dlp/2026.11.23/LICENSE
+        url: https://raw.githubusercontent.com/yt-dlp/yt-dlp/2026.12.06/LICENSE
         sha256: 7e12e5df4bae12cb21581ba157ced20e1986a0508dd10d0e8a4ab9a4cf94e85c
 
   # UI font (SIL Open Font License).
