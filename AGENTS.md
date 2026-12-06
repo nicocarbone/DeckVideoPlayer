@@ -52,6 +52,7 @@ MODE=flatpak tools/headless-run.sh -- …        # test the installed Flatpak
 SURROUND=1 / OSMOCK=1 tools/headless-run.sh -- …   # v0.2 features (mock subtitle API)
 tools/gamepad-trace.py wobble 3 > .dev/w.trace     # controller input (D97, Flatpak only):
 GAMEPAD_TRACE=.dev/w.trace MODE=flatpak tools/headless-run.sh -- sleep:1 gamepad: gshot:/tmp/pad.png
+LAVAPIPE=1 MODE=flatpak tools/headless-run.sh -- …   # GPU busy: render on the CPU (D106)
 ```
 
 Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
@@ -119,6 +120,7 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   `scripts/make-source-archive.py` picks the new pins up by itself (D36).
   mpv carries a patch (D97): on an upgrade it must still apply (or be
   dropped if mpv fixed its stick keys); replay the gamepad traces.
+  Before trying mpv 0.42 or later again, read D106.
 - v0.3.0 released 2026-10-24 (tag `v0.3.0`): Plex source (D37), QR
   sign-in and Plex subtitle downloads (D38), verified against the owner's
   server (local + remote address, 4K HDR10 direct play) and on a Deck. Third audit (ISSUES.md
@@ -334,8 +336,9 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
 - Planned: see `docs/ROADMAP.md`. Next, in order: rename library sources
   (the UI's first text field), in-app SMB (libsmb2 helper), NFS,
   copies from network shares, next episode from *Continue watching*.
-  v0.11.0: mpv 0.42.0 and libplacebo 7.387 with mpv's libcurl backend
-  (no 0.42.1 is coming; the review and test plan are in ROADMAP).
+  v0.11.0: not decided yet. mpv stays 0.41: 0.42 was tried and
+  postponed (D106: a patch needed for game mode, HDR passthrough
+  changed); the owner will look at mpv 0.43 in 2027.
   v0.12.0: the app's own signed Flatpak repository on GitHub Pages,
   updated by CI on each tag (D81).
   Flathub and FlatPark not planned.

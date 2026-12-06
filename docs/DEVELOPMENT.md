@@ -204,6 +204,32 @@ GAMEPAD_TRACE=.dev/wobble.trace MODE=flatpak tools/headless-run.sh -- sleep:1 ga
 Upgrading mpv: `packaging/flatpak/patches/mpv-gamepad-axes.patch` (D97)
 must still apply, or be dropped if mpv fixed its stick keys; replay the
 traces above against the new build either way.
+Keep the old and the new bundle and run the same steps on each
+(`flatpak install --reinstall --bundle`) after a pause and an exact
+seek, then compare the `get:` values, `get:vo-passes` (the shader
+passes: a tone or gamut map where there was none is a change) and the
+frames. For HDR, compare gamescope's captures under `HDR=1`
+(`gshot:/tmp/f.avif`: the PQ signal sent to the screen, 10-bit full
+range, planes G, B, R; `ffmpeg -i f.avif -f rawvideo -pix_fmt
+yuv444p10le -` reads them); mpv's `screenshot-to-file … video` is
+tone-mapped to SDR and showed none of D106's HDR changes. Then a test
+build on a Deck in game mode before anything else: D106's driver bug
+showed only there.
+
+**A busy GPU.** The development PC also runs other jobs that can fill the
+GPU's memory: mpv then fails to allocate (`VK_ERROR_OUT_OF_DEVICE_MEMORY`,
+exit status 139) or to create its Vulkan device, whatever the build.
+`HWDEC=no` leaves hardware decoding's memory out; `LAVAPIPE=1` (Flatpak
+only) renders on the CPU with Mesa's lavapipe from the runtime: slow, but
+enough to compare builds, and `HDR=1` still gets an HDR10 swapchain.
+gamescope's captures of a lavapipe window are black: use `shot:` (needs a
+video) or `screenshot-to-file … video` (the video alone, tone-mapped to SDR
+even on an HDR swapchain); library screens need the GPU.
+
+**HDR in Flatpak runs** needs the gamescope layer,
+`org.freedesktop.Platform.VulkanLayer.gamescope//<runtime branch>` (the
+installer adds it), in a Flatpak installation the app can see; without it
+`HDR=1` stays SDR (`video-target-params/gamma` is `gamma2.2`).
 
 Screenshots of HDR (PQ) frames look oversaturated as PNG. That is normal.
 

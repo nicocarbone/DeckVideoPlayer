@@ -32,6 +32,14 @@
 #                      (port 8765; its request log is appended to LOG)
 #   OSMOCK_LOGIN=1     also set a mock account (username/password)
 #   MPV_EXTRA="…"      extra mpv arguments (e.g. --msg-level=all=v)
+#   HWDEC=no           [playback] hwdec in the test config (no: software
+#                      decoding, for a GPU whose memory is full)
+#   LAVAPIPE=1         render on the CPU (Mesa's lavapipe from the runtime,
+#                      mpv --gpu-sw; implies HWDEC=no) when the GPU is busy
+#                      or out of memory. MODE=flatpak only. Slow; gshot:
+#                      captures come out black (use shot: while a video
+#                      shows). HDR=1 still gets an HDR10 swapchain if the
+#                      gamescope layer extension is installed (DEVELOPMENT §5)
 #   GAMEPAD_TRACE=FILE a virtual controller replays FILE (from
 #                      tools/gamepad-trace.py) at the step "gamepad:".
 #                      MODE=flatpak only: the system mpv has no SDL gamepad
@@ -114,6 +122,10 @@ fi
 if [ -n "${AWAKE:-}" ]; then
     sed -i "s|^keep_awake = .*|keep_awake = $AWAKE|" "$CFG/config/config.ini"
 fi
+[ "${LAVAPIPE:-0}" = 1 ] && HWDEC=${HWDEC:-no}
+if [ -n "${HWDEC:-}" ]; then
+    sed -i "s|^hwdec = .*|hwdec = $HWDEC|" "$CFG/config/config.ini"
+fi
 if [ -n "${LIST_SORT:-}" ]; then
     sed -i "s|^list_sort = .*|list_sort = $LIST_SORT|" "$CFG/config/config.ini"
 fi
@@ -137,6 +149,15 @@ if [ "${OSMOCK:-0}" = 1 ]; then
     mock_pid=$!
     mpv_args="$mpv_args --script-opts-append=deckplayer-opensubtitles_url=http://127.0.0.1:8765/api/v1"
 fi
+lavapipe=
+if [ "${LAVAPIPE:-0}" = 1 ]; then
+    if [ "$MODE" != flatpak ]; then
+        echo "LAVAPIPE needs MODE=flatpak" >&2
+        exit 1
+    fi
+    lavapipe="--env=VK_DRIVER_FILES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json"
+    mpv_args="$mpv_args --gpu-sw"
+fi
 gamepad=
 if [ -n "${GAMEPAD_TRACE:-}" ]; then
     if [ "$MODE" != flatpak ]; then
@@ -153,7 +174,7 @@ if [ -n "${GAMEPAD_TRACE:-}" ]; then
 fi
 if [ "$MODE" = flatpak ]; then
     # /tmp is private inside Flatpak: share it so the socket and media are reachable.
-    cmd="flatpak run --filesystem=/tmp --filesystem=$root/.dev $gamepad \
+    cmd="flatpak run --filesystem=/tmp --filesystem=$root/.dev $gamepad $lavapipe \
         --env=DVP_CONFIG_DIR=$CFG/config --env=DVP_DATA_DIR=$CFG/data \
         io.github.nicocarbone.DeckVideoPlayer $mpv_args"
 else

@@ -3700,3 +3700,94 @@ or change the helper's requests on hardware we can't test is declined.
   owner's Plex and Jellyfin test servers, read-only: lists of shows and
   of seasons at 1280×800 and 3840×2160, rows selected and not, also in
   the Flatpak. The owner tried the test build on a Deck.
+
+## D106. mpv 0.42 and libplacebo 7.387: tried, staying on 0.41
+
+- **Why tried:** mpv 0.42 waited for a 0.42.1 (v0.9.0), which isn't
+  coming: mpv makes bug-fix releases only for severe bugs, and
+  `release/0.42` had nothing past the tag. The owner chose to move to it,
+  with its new libcurl network backend, as v0.11.0 (2026-12-06; the
+  Flatpak repository, D81, moved to v0.12.0). Two test builds were
+  compared with v0.10.6 in headless gamescope and tried on the owner's
+  Deck.
+- **Decision (owner, 2026-12-06):** stay on mpv 0.41.0 and libplacebo
+  7.360.1, and look again at mpv 0.43 (2027). Nothing in 0.42 is worth
+  the work: keeping 0.41's picture would take a patch for game mode,
+  several per-video overrides and a fix still unknown (below), each to
+  maintain. v0.11.0 is left open.
+- **Game mode showed nothing.** The first build opened its window under
+  Steam's game mode on a Deck OLED and never drew the library (Desktop
+  Mode worked; a nested gamescope failed the same way). mpv 0.42 asks
+  libplacebo for `VK_KHR_internally_synchronized_queues` when FFmpeg
+  knows queue flags (libavutil 60.32), and libplacebo then creates every
+  queue with `VK_DEVICE_QUEUE_CREATE_INTERNALLY_SYNCHRONIZED_BIT_KHR`.
+  gamescope's WSI layer (needed for HDR) records the device's queues
+  with `vkGetDeviceQueue`, which has no flags, and Mesa's drivers (RADV
+  since Mesa 26.1) answer `VK_NULL_HANDLE` for a queue created with
+  flags, as the specification says: gamescope issue 2261, open; other
+  libplacebo players fail the same way. NVIDIA's driver returns the
+  queue anyway and lavapipe doesn't offer the feature, so the dev PC
+  never showed it. The second build fixed it with a patch to mpv's
+  `video/out/vulkan/context.c`: both `#if defined(VK_KHR_internally_synchronized_queues) …`
+  blocks (the extension name and the feature) made `#if 0`, so
+  libplacebo keeps its own queue locks as with 0.41 (hardware decoding
+  through Vulkan played fine with it). Needed until gamescope's layer
+  uses `vkGetDeviceQueue2` and that reaches the Flatpak extension
+  `org.freedesktop.Platform.VulkanLayer.gamescope`.
+- **HDR on an HDR screen is no longer passed through.** The owner saw a
+  phone video flicker and HDR videos with raised blacks (*HDR mapping:
+  Display*, Deck OLED). Measured on gamescope's HDR captures (AVIF, the
+  PQ signal) of the same frames, v0.10.6 against the test build (Deck
+  OLED profile); mpv's own screenshots are tone-mapped to SDR and had
+  shown none of it. Four changes, where 0.41 drew no tone or gamut map:
+  1. *Per-frame HDR10+ peaks steer the tone map again.* libplacebo now
+     raises the tone map's input peak to the frame's HDR10+ `scene_max`
+     whatever `tone_map_metadata` says, so D71's setting no longer
+     protects. D71's phone video was tone-mapped frame by frame
+     (1232 → 1047 nits, with a "dynamic target" exposure): 10–15 %
+     darker, with jumps of up to 7 % between near-identical frames.
+     `vf=format:hdr10plus=no` stops it.
+  2. *A mastering black floor lifts the picture.* With 0.005 nits as
+     the mastering display's black (common in films; the phone records
+     it), everything below about 1000 nits comes out lighter: 0.3 nits
+     shows as 0.4, 3 as 3.6, 50 as 54. 0.41 gave the same picture for
+     0.0001 and 0.005. Cause not found (not the linearization, no tone
+     or gamut pass runs); `target-contrast=inf` crushes the shadows a
+     little instead.
+  3. *HDR is downscaled in linear light again* (libplacebo 0758cbe0
+     reverted its HDR exception): textured dark areas come out lighter.
+     Every video is downscaled on a Deck. `linear-downscaling=no` while
+     an HDR video plays stops it (it also turns off sigmoid upscaling,
+     so not for SDR).
+  4. *A gamut map on nearly every HDR10 film.* libplacebo now maps from
+     the mastering display's primaries; P3's red lies just outside
+     BT.2020 and the target's copy is clipped into it, so the two never
+     match and a perceptual gamut map runs, changing saturated colours
+     and lifting near-blacks a little. `gamut-mapping-mode=clip` stops
+     it.
+  With 1, 3 and 4 set, an HDR10 test file matched v0.10.6 pixel for
+  pixel; 2 remained.
+- **SDR screens** (Deck LCD, HDR off, SDR TVs): libplacebo's new tone
+  mapping (per cone channel with a film response, a soft clip at the
+  mastering peak, the dynamic target) darkened phone footage's mid-tones
+  by about 10 % in two of three frames and made saturated BT.2020 test
+  bars much paler; HLG the same.
+- **Worked as before:** streams through libcurl (Plex with its token
+  header, Jellyfin, DLNA, online lists, YouTube; external subtitles a
+  server sends as `text/html`), `tls-verify` on by default, the looks,
+  deinterlacing, the D103 wait, resume, the audio filters, subtitles,
+  the gamepad traces. HDR10+ scene peaks are read as the standard says
+  (D71's phone video: 993 nits instead of 2040), which only *Display,
+  per scene* uses.
+- **Build notes for the next attempt:** the stick patch (D97) needs one
+  context line (upstream dropped `controller &&` from a check in
+  `remove_gamepad()`); libplacebo 7.387 is 0.42's minimum; set the new
+  `auto` options explicitly (`-Dlibcurl=enabled` if wanted; `dvda`,
+  `subrandr`, `amf` disabled); `ytdl_hook-all_formats=no` in `mpv.conf`
+  (0.42 made `yes` the default: every format a track, qualities as
+  editions, which the Audio menu, D86 and D89 don't expect); its
+  right-click menu is already off (`input-builtin-bindings=no`,
+  `load-context-menu=no`).
+- **Kept:** `HWDEC=` and `LAVAPIPE=1` in `tools/headless-run.sh`, for when
+  other jobs fill the dev PC's GPU (CPU rendering with the runtime's
+  lavapipe, `--gpu-sw`), and the comparison method in DEVELOPMENT §5.

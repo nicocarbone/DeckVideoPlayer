@@ -194,7 +194,7 @@ language sort; a video-only stream is now chosen first (D86). Checked in
 headless gamescope; the owner tried the test build on a Deck.
 
 mpv 0.42 and libplacebo 7.387 (moved out of v0.9.0 to wait for 0.42.1):
-now v0.11.0, below.
+planned for v0.11.0, then postponed to mpv 0.43 (below, D106).
 
 **CI actions on Node.js 24** (done, in v0.9.2, D87): every pinned
 action moved to a release built for Node 24, and `flatpak-builder` back to
@@ -324,35 +324,21 @@ downloaded a video in headless gamescope with real YouTube before
 merging (software decoding: the dev PC's GPU was busy with other work);
 the owner tried it on a Deck.
 
-v0.11.0 (planned): **mpv 0.42.0 and libplacebo 7.387**, with mpv's new
-libcurl network backend (the owner's choice). No 0.42.1 is coming: mpv
-makes bug-fix releases only for severe bugs (none since 0.35.1), and its
-`release/0.42` branch has nothing past the tag. Reviewed against the app
-on 2026-12-06:
+v0.11.0: not decided yet.
 
-- **Build:** the stick patch (D97) needs one context line (upstream moved
-  a null check in `remove_gamepad()`); libplacebo 7.387 is required; the
-  new `auto` build options are set explicitly (`libcurl` on; `dvda`,
-  `subrandr`, `amf` off). The 26.08 SDK has every minimum version.
-- **Online videos:** 0.42 makes `ytdl_hook-all_formats=yes` the default
-  (every format a track, qualities as editions); `mpv.conf` sets `no`, so
-  yt-dlp's choice stays as today (D86, D89).
-- **Streams through libcurl** (Plex, Jellyfin, DLNA, YouTube): headers,
-  cookies, user agent and certificate checks are honoured;
-  `curl-enabled=no` in `mpv.conf` is the way back without a rebuild.
-  `tls-verify` is now on by default (our https streams have valid
-  certificates).
-- **To test:** streaming (seek, resume, long play, a server asleep, DLNA
-  ranges), HDR (libplacebo changes its tone mapping: the owner on a Deck
-  OLED, D71's HDR10+ videos), the looks against 0.41 screenshots (D79,
-  D80), interlaced SD (D69, `deinterlace=auto` reworked), the D102/D103
-  waits, every subprocess path (mpv now spawns with `clone`), the gamepad
-  traces. Only the Flatpak runs 0.42: dev runs use the system's mpv.
+**mpv 0.43** (2027): mpv 0.42.0 and libplacebo 7.387 were planned for
+v0.11.0, built and tried on a Deck, and postponed on 2026-12-06 (D106):
+in game mode the player needs a patch to show anything, and HDR on an
+HDR screen is no longer passed through as with 0.41 (a phone video
+flickers, shadows are lifted). The owner saw no upside worth the work
+(libcurl streams, HDR10+ scene peaks read right). With 0.43, check
+D106's list first, comparing gamescope's HDR captures of the same frames
+against the current build; the build notes there still apply.
 
 v0.12.0 (planned): the first version published in the app's own Flatpak
 repository on GitHub Pages (D81), so installs update themselves (moved
 from v0.9.0 by the owner, then planned for v0.10.0 and v0.11.0, released
-without it; v0.11.0 went to mpv 0.42):
+without it; v0.11.0 went to mpv 0.42, then postponed, D106):
 
 - **CI:** on a tag, the build CI already makes goes into an OSTree
   repository, signed with the app's GPG key (private key only in a GitHub
