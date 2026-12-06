@@ -76,7 +76,7 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   tests: `dev-run.sh` and `headless-run.sh` use `.dev/`;
   `steam_shortcut.py` should be tested against a fake `HOME`.
 
-## Current state (2026-12-06, v0.10.5)
+## Current state (2026-12-06, v0.10.6)
 
 - v0.1.0: local folders + removable media, resume, watched markers,
   refresh-rate matching, HDR passthrough, track menus, Flatpak + SteamOS
@@ -324,11 +324,20 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   (counting means listing every folder inside). Asked for by a user;
   checked read-only against the owner's test servers in headless
   gamescope and the Flatpak; the owner tried the test build on a Deck.
+- v0.10.6 (2026-12-06): yt-dlp 2026.12.06 through the update pull
+  request (started by hand, rebase-merged like v0.9.5's). Its CI bundle
+  played YouTube (also the D86 HDR video), listed a channel and a
+  playlist and downloaded a video in headless gamescope before merging;
+  the owner tried it on a Deck. The dev PC also runs other heavy jobs:
+  its GPU can be out of memory (Vulkan hwdec then crashes mpv there), so
+  headless playback tests may need software decoding.
 - Planned: see `docs/ROADMAP.md`. Next, in order: rename library sources
   (the UI's first text field), in-app SMB (libsmb2 helper), NFS,
   copies from network shares, next episode from *Continue watching*.
-  mpv 0.42 once 0.42.1 exists. v0.11.0: the app's own signed
-  Flatpak repository on GitHub Pages, updated by CI on each tag (D81).
+  v0.11.0: mpv 0.42.0 and libplacebo 7.387 with mpv's libcurl backend
+  (no 0.42.1 is coming; the review and test plan are in ROADMAP).
+  v0.12.0: the app's own signed Flatpak repository on GitHub Pages,
+  updated by CI on each tag (D81).
   Flathub and FlatPark not planned.
 - Network code must stay asynchronous (`dvp/http.lua`) and only run on
   user request; secrets go on curl's stdin, never in argv. The only

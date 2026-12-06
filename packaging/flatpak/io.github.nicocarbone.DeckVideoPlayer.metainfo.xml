@@ -60,6 +60,11 @@
   <url type="donation">https://ko-fi.com/nicocarbone</url>
   <releases>
     <!-- Set the date when tagging the release (docs/DEVELOPMENT.md §7). -->
+    <release version="0.10.6" date="2026-12-06">
+      <description>
+        <p>yt-dlp 2026.12.06, which follows YouTube's latest changes to its player.</p>
+      </description>
+    </release>
     <release version="0.10.5" date="2026-12-06">
       <description>
         <p>Partly watched shows and seasons on Plex and Jellyfin servers show how many of their episodes have been watched, with a progress bar.</p>

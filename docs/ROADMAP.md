@@ -179,7 +179,7 @@ with curl or yt-dlp (joined by the bundled `ffmpeg`), 1080p on a Deck and
 2160p elsewhere, HDR and surround kept; an optional cookies file for
 connections where YouTube wants a sign-in (the owner's is one). yt-dlp is
 kept current by a weekly pull request (`scripts/update-yt-dlp.py`); until
-the app's repository (v0.11.0), a fix reaches users as a release they install.
+the app's repository (v0.12.0), a fix reaches users as a release they install.
 Tested in headless gamescope and the Flatpak with `tools/mock-online.py`
 and, for titles, playlists and channels, real YouTube; the owner tried the
 test builds before release. Not measured on a Deck: QuickJS-NG's start-up
@@ -193,10 +193,8 @@ languages played in SDR at 1080p, because streams with sound won the
 language sort; a video-only stream is now chosen first (D86). Checked in
 headless gamescope; the owner tried the test build on a Deck.
 
-mpv 0.42 and libplacebo 7.387 (planned, moved out of v0.9.0): once mpv
-0.42.1 is out, with streaming tests for mpv's new libcurl backend
-(`--curl-enabled=no` as the fallback), as a release of its own. The
-stick patch (D97) goes along, and the gamepad traces are replayed.
+mpv 0.42 and libplacebo 7.387 (moved out of v0.9.0 to wait for 0.42.1):
+now v0.11.0, below.
 
 **CI actions on Node.js 24** (done, in v0.9.2, D87): every pinned
 action moved to a release built for Node 24, and `flatpak-builder` back to
@@ -317,9 +315,44 @@ and lists left out (counting means listing every folder inside).
 Checked in headless gamescope against the owner's test servers
 (read-only); the owner tried the test build on a Deck.
 
-v0.11.0 (planned): the first version published in the app's own Flatpak
+v0.10.6 (released 2026-12-06): yt-dlp 2026.12.06 (YouTube: player JS
+handling reworked, its challenge solver at 0.9.0, default player clients
+adjusted), from the update pull request, started by hand a day before
+the weekly run. The bundle CI built for it played a video and the HDR one
+with several audio languages (D86), listed a channel and a playlist and
+downloaded a video in headless gamescope with real YouTube before
+merging (software decoding: the dev PC's GPU was busy with other work);
+the owner tried it on a Deck.
+
+v0.11.0 (planned): **mpv 0.42.0 and libplacebo 7.387**, with mpv's new
+libcurl network backend (the owner's choice). No 0.42.1 is coming: mpv
+makes bug-fix releases only for severe bugs (none since 0.35.1), and its
+`release/0.42` branch has nothing past the tag. Reviewed against the app
+on 2026-12-06:
+
+- **Build:** the stick patch (D97) needs one context line (upstream moved
+  a null check in `remove_gamepad()`); libplacebo 7.387 is required; the
+  new `auto` build options are set explicitly (`libcurl` on; `dvda`,
+  `subrandr`, `amf` off). The 26.08 SDK has every minimum version.
+- **Online videos:** 0.42 makes `ytdl_hook-all_formats=yes` the default
+  (every format a track, qualities as editions); `mpv.conf` sets `no`, so
+  yt-dlp's choice stays as today (D86, D89).
+- **Streams through libcurl** (Plex, Jellyfin, DLNA, YouTube): headers,
+  cookies, user agent and certificate checks are honoured;
+  `curl-enabled=no` in `mpv.conf` is the way back without a rebuild.
+  `tls-verify` is now on by default (our https streams have valid
+  certificates).
+- **To test:** streaming (seek, resume, long play, a server asleep, DLNA
+  ranges), HDR (libplacebo changes its tone mapping: the owner on a Deck
+  OLED, D71's HDR10+ videos), the looks against 0.41 screenshots (D79,
+  D80), interlaced SD (D69, `deinterlace=auto` reworked), the D102/D103
+  waits, every subprocess path (mpv now spawns with `clone`), the gamepad
+  traces. Only the Flatpak runs 0.42: dev runs use the system's mpv.
+
+v0.12.0 (planned): the first version published in the app's own Flatpak
 repository on GitHub Pages (D81), so installs update themselves (moved
-from v0.9.0 by the owner, then planned for v0.10.0, released without it):
+from v0.9.0 by the owner, then planned for v0.10.0 and v0.11.0, released
+without it; v0.11.0 went to mpv 0.42):
 
 - **CI:** on a tag, the build CI already makes goes into an OSTree
   repository, signed with the app's GPG key (private key only in a GitHub
@@ -472,7 +505,7 @@ from v0.9.0 by the owner, then planned for v0.10.0, released without it):
     shim, and it can add AppImages, also the latest arm64 AppImage of a
     GitHub repository. For this app, to check on a device:
     - how to install it: the app isn't on Flathub (D81). A `.flatpak`
-      bundle, the app's repository (v0.11.0) as a remote, or an arm64 AppImage
+      bundle, the app's repository (v0.12.0) as a remote, or an arm64 AppImage
       (a second package format, only if nothing else works);
     - decoding: Android keeps the hardware decoder behind MediaCodec, so
       inside the runtime mpv most likely decodes in software (fine for

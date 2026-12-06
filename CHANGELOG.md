@@ -5,6 +5,14 @@ text of its GitHub release (CI extracts it, see `docs/DEVELOPMENT.md` §7),
 so write it for people installing the app, and add one for every release.
 Design details behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
+## v0.10.6 (2026-12-06)
+
+### Changed
+
+- **yt-dlp 2026.12.06**, the part of the app that finds the streams of
+  online videos. It follows YouTube's latest changes to how its player
+  works, so YouTube videos keep playing and downloading.
+
 ## v0.10.5 (2026-12-06)
 
 ### New

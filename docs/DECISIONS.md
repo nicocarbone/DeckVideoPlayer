@@ -2447,7 +2447,7 @@ against the code; the Status lines in ISSUES.md give the outcome.
   version (XII 2.2) declined for now.
 - **Comment (XII 1.3):** the shader's bound updated to 0.5 % (1 % since the strengths were spread apart, D79).
 
-## D81. Publishing: the app's own Flatpak repository on GitHub Pages (v0.11.0)
+## D81. Publishing: the app's own Flatpak repository on GitHub Pages (v0.12.0)
 
 - **Goal:** installs that update themselves (Discover in Desktop Mode,
   `flatpak update`), without work by hand for each release.
@@ -2457,8 +2457,8 @@ against the code; the Status lines in ISSUES.md give the outcome.
   third-party review, nothing to do per release beyond the tag. Limits:
   a Pages site up to 1 GB and about 100 GB of traffic a month (soft), so
   the repository is pruned to a few versions and serves static deltas.
-  Plan in ROADMAP (v0.11.0; first planned for v0.9.0, moved by the owner,
-  then for v0.10.0, released without it).
+  Plan in ROADMAP (v0.12.0; first planned for v0.9.0, moved by the owner,
+  then for v0.10.0 and v0.11.0, which went to mpv 0.42).
 - **Not chosen, Flathub:** since May 2026 its rules turn away apps made
   mostly with AI, and its manifest, pull requests and replies must be
   written by a person, so this repository's manifest can't be reused and
