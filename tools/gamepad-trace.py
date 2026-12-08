@@ -15,6 +15,9 @@ KIND (COUNT moves, default 3; each should move a list by one line):
   hold      the stick held down for COUNT x 100 ms (auto-repeat), wobbling
   straighten  held 44 degrees off down for 0.2 s, then straight down for
             COUNT x 100 ms: the repeat goes on (D98); compare with hold
+  speed     right stick flicks up that stray sideways, during a video: one
+            step of speed each (D107)
+  r3        right stick clicks, 0.4 s apart (normal / last speed, D107)
   trigger   slow R2 pulls through the threshold, with noise, 0.6 s apart:
             one action each (one chapter while a video plays)
 
@@ -27,8 +30,8 @@ import sys
 
 STEP = 4            # ms between values
 MAX = 32767
-LEFT_X, LEFT_Y, RIGHT_TRIGGER = 0, 1, 5
-DPAD_DOWN = 12
+LEFT_X, LEFT_Y, RIGHT_X, RIGHT_Y, RIGHT_TRIGGER = 0, 1, 2, 3, 5
+R3, DPAD_DOWN = 8, 12
 
 
 def clamp(v):
@@ -36,10 +39,11 @@ def clamp(v):
 
 
 def flick(lines, rng, direction=1, peak=1.0, wobble=0.0, noise=0.0, ramp=30, hold=80, back=20,
-          angle=0.0, straighten=None):
-    """The left stick out along Y (1 = down), held, and let go. `angle`
-    (degrees) tilts it toward a random side; `straighten` ms into the hold
-    it goes back to straight."""
+          angle=0.0, straighten=None, stick=(LEFT_X, LEFT_Y)):
+    """A stick (the left one) out along Y (1 = down), held, and let go.
+    `angle` (degrees) tilts it toward a random side; `straighten` ms into
+    the hold it goes back to straight."""
+    axis_x, axis_y = stick
     side = rng.choice((-1, 1))
     for t in range(0, ramp + hold + back + STEP, STEP):
         if t <= ramp:
@@ -55,11 +59,11 @@ def flick(lines, rng, direction=1, peak=1.0, wobble=0.0, noise=0.0, ramp=30, hol
         x = side * f * peak * MAX * math.sin(a)
         if wobble:
             x += side * wobble * f * MAX * (0.6 + 0.4 * math.sin(t / 15.0))
-        lines.append("%d a %d %d" % (STEP, LEFT_Y, clamp(y)))
+        lines.append("%d a %d %d" % (STEP, axis_y, clamp(y)))
         if wobble or angle:
-            lines.append("0 a %d %d" % (LEFT_X, clamp(x)))
-    lines.append("0 a %d 0" % LEFT_Y)
-    lines.append("0 a %d 0" % LEFT_X)
+            lines.append("0 a %d %d" % (axis_x, clamp(x)))
+    lines.append("0 a %d 0" % axis_y)
+    lines.append("0 a %d 0" % axis_x)
 
 
 def trigger_raw(v):
@@ -109,6 +113,13 @@ def trace(kind, count):
     elif kind == "straighten":
         flick(lines, rng, angle=44, noise=0.01, hold=200 + count * 100, straighten=200)
         lines.append("300 mark let go")
+    elif kind == "speed":
+        for _ in range(count):
+            flick(lines, rng, direction=-1, wobble=0.3, noise=0.01, hold=500, stick=(RIGHT_X, RIGHT_Y))
+            lines.append("300 mark flick")
+    elif kind == "r3":
+        for _ in range(count):
+            lines += ["0 b %d 1" % R3, "100 b %d 0" % R3, "300 mark click"]
     elif kind == "trigger":
         lines.append("0 a %d %d" % (RIGHT_TRIGGER, trigger_raw(0)))
         for _ in range(count):

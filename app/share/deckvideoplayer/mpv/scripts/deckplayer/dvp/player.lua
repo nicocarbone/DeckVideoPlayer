@@ -65,6 +65,13 @@ function M.new(ctx)
     end
     mp.observe_property("af", "native", audio_changed)
     mp.observe_property("audio-out-params/channels", "string", audio_changed)
+    -- The last speed other than normal, for R3 (D107), however it was set;
+    -- and its badge, also while paused when no timer runs.
+    mp.observe_property("speed", "number", function(_, speed)
+        if not speed then return end
+        if not M.normal_speed(speed) then self.last_speed = speed end
+        if self.active and self.overlay_visible then self:render() end
+    end)
     self.timer = mp.add_periodic_timer(0.5, function() self:tick() end)
     self.timer:kill()
     self.hide_timer = nil
@@ -331,6 +338,35 @@ function M:change_volume(delta)
     self.ctx.toast(string.format("Volume %d%%", v))
 end
 
+-- Playback speed (D107): the right stick and R3, and the menu's Speed row.
+-- mpv keeps it for the next videos; the badge says so.
+local SPEED_MIN, SPEED_MAX = 0.3, 3
+
+function M.normal_speed(speed)
+    return math.abs(speed - 1) < 0.005
+end
+
+function M.speed_label(speed)
+    return string.format("%.3g×", speed)
+end
+
+-- The next tenth up or down (1.25, from a user's mpv.conf: 1.3 or 1.2).
+function M.speed_step(speed, dir)
+    local tenths = dir > 0 and math.floor(speed * 10 + 0.01) + 1 or math.ceil(speed * 10 - 0.01) - 1
+    return util.clamp(tenths / 10, SPEED_MIN, SPEED_MAX)
+end
+
+-- What R3 goes to: normal speed, or from it the last one set. nil: none yet.
+function M.speed_toggle(speed, last)
+    if not M.normal_speed(speed) then return 1 end
+    return last
+end
+
+function M:set_speed(speed)
+    mp.set_property_number("speed", speed)
+    self.ctx.toast("Speed " .. M.speed_label(speed))
+end
+
 -- mpv's own statistics overlay (stats.lua); tracked so B can close it.
 function M:toggle_stats()
     self.stats_visible = not self.stats_visible
@@ -386,6 +422,12 @@ function M:handle(action)
         self:change_volume(5)
     elseif action == "down" then
         self:change_volume(-5)
+    elseif action == "speed_up" or action == "speed_down" then
+        local speed = mp.get_property_number("speed", 1)
+        self:set_speed(M.speed_step(speed, action == "speed_up" and 1 or -1))
+    elseif action == "speed_toggle" then
+        local speed = M.speed_toggle(mp.get_property_number("speed", 1), self.last_speed)
+        if speed then self:set_speed(speed) end
     elseif action == "x" then
         self:open_subtitle_menu()
     elseif action == "y" then
@@ -950,10 +992,8 @@ function M:main_menu_items()
                 util.clamp(prop_num("volume", 100) + d * 5, 0, self.cfg.playback.volume_max))
         end}
     items[#items + 1] = {label = "Speed",
-        value = function() return string.format("%.4gx", prop_num("speed", 1)) end,
-        adjust = function(d)
-            mp.set_property_number("speed", util.clamp(prop_num("speed", 1) + d * 0.25, 0.25, 3))
-        end}
+        value = function() return M.speed_label(prop_num("speed", 1)) end,
+        adjust = function(d) mp.set_property_number("speed", M.speed_step(prop_num("speed", 1), d)) end}
     local pl_pos = mp.get_property_number("playlist-pos", 0)
     local pl_count = mp.get_property_number("playlist-count", 1)
     if pl_pos + 1 < pl_count then
@@ -1004,6 +1044,10 @@ function M:badges()
     local d = self.ctx.display
     if d.requested_hz and d.verified ~= false then
         out[#out + 1] = {text = d.requested_hz .. " Hz"}
+    end
+    local speed = mp.get_property_number("speed", 1)
+    if not M.normal_speed(speed) then
+        out[#out + 1] = {text = M.speed_label(speed), color = ui.theme.accent}
     end
     return out
 end

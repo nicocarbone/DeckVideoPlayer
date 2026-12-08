@@ -242,13 +242,23 @@ Uninstall with `./scripts/install-steamos.sh --uninstall`.
 | **Y** | Sort by name / date (lists of online videos: list order / date) | Audio menu |
 | **D-pad ↑ ↓** | Move | Volume |
 | **D-pad ← →** | Page | Seek ±10 s |
+| **Right stick ↑ ↓** | | Speed +0.1 / −0.1 |
+| **R3** (right stick click) | | Normal speed / the last speed set |
 | **L1 / R1** | Page | Seek ±60 s |
 | **L2 / R2** | First / last item | Previous / next chapter; during a Plex or Jellyfin intro or credits, R2 skips it (or goes to the next episode) |
 | **View** | Video info (source, codec, bitrate, HDR, tracks, path) | Playback info (decoder, HDR, refresh) |
 | **Menu** | Library menu | Playback menu (tracks, video and HDR settings, subtitle size, brightness and delay, audio delay, speed…) |
 
 A keyboard also works (arrows, Enter, Esc/Backspace, `x`, `y`, `m`, `i`,
-PgUp/PgDn, Home/End).
+PgUp/PgDn, Home/End; `]`, `[` and `\` for the speed).
+
+### Your own buttons
+
+Steam can put any of these keys on the Deck's back buttons or trackpads:
+in Gaming Mode, select *Deck Video Player*, open its controller settings
+and *Edit Layout*, choose a button, and give it a **keyboard** key. For
+example `]` (faster) on R4, `[` (slower) on R5 and `\` (normal / last
+speed) on L4. Leave the sticks and the other buttons as a gamepad.
 
 ## Configuration
 

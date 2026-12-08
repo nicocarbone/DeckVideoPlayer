@@ -131,6 +131,8 @@ of deleting them.
 | Y | sort (lists of online videos: list order / date, D100) | audio | |
 | D-pad ←→ | page | seek ±10 s | |
 | D-pad ↑↓ | move | volume ±5 | Steam Machine controllers have no volume keys |
+| Right stick ↑↓ | – | speed ±0.1 (D107) | asked for by a user; the right stick was free |
+| R3 (right stick click) | – | normal speed / the last one set (D107) | |
 | L1/R1 | page | seek ±60 s | |
 | L2/R2 | first/last | chapters (±5 min fallback); R2 skips an intro/credits marker (D47) | R2 is already "forward"; the prompt names it |
 | View | video info (D50) | info panel | lets users verify HW decode / HDR / Hz; in the library, what a file is before playing it |
@@ -3791,3 +3793,40 @@ or change the helper's requests on hardware we can't test is declined.
 - **Kept:** `HWDEC=` and `LAVAPIPE=1` in `tools/headless-run.sh`, for when
   other jobs fill the dev PC's GPU (CPU rendering with the runtime's
   lavapipe, `--gpu-sw`), and the comparison method in DEVELOPMENT §5.
+
+## D107. Playback speed on the right stick and R3
+
+2026-12-08, asked for by a user: buttons for speed ±0.1 and one to switch
+between normal speed and the last one set; ideally, buttons of one's own
+choice.
+
+- **Decision:** during a video, right stick ↑ / ↓ changes the speed by 0.1
+  and R3 switches between 1× and the last other speed
+  (`speed_up`, `speed_down`, `speed_toggle` in `input.lua`). They were the
+  only free controls every gamepad has.
+- **One flick, one step:** the actions don't repeat while held, and R3 does
+  nothing until a speed was set, against accidents: some Steam layouts make
+  the right trackpad act as the right stick, where a resting thumb counts.
+  In the library and menus they do nothing at all (`input.PLAYBACK_ONLY`:
+  not even ending the dark waits of D102 / D103).
+- **"Last speed"** is the last value other than 1×, however it was set
+  (an observer of mpv's `speed`: stick, menu, a user's `mpv.conf`), kept
+  until the app closes. Stepping down to 1× leaves 1.1× as the last one.
+- **Speed still carries over** to the next videos, as before (good for
+  series and lectures), but now shows: a toast on each change and a badge
+  next to the others while it isn't 1×.
+- **0.1 steps everywhere:** the menu's *Speed* row too (0.25 before), from
+  0.3× to 3×, on tenths (`speed_step`: 1.25 goes to 1.3 or 1.2), so 1× is
+  always hit exactly.
+- **No hint in the playback bar:** it is full at 1280×800 and lists neither
+  volume nor chapters either. *Controls* and the README have them.
+- **No remapping in the app:** it would need a screen to capture buttons,
+  conflict handling, a way out of a bad mapping, and hint bars and help
+  that follow it. Steam Input already remaps per app, so the actions also
+  have keyboard keys (`]`, `[`, `\`) for the back buttons and trackpads,
+  which mpv has no key names for.
+- **Known:** with audio passthrough mpv drops pieces of the compressed
+  sound at other speeds, as it did from the menu.
+- **Checked:** headless gamescope and the Flatpak, with a virtual
+  controller (`tools/gamepad-trace.py` kinds `speed` and `r3`); the owner
+  tried the test build on a Deck.

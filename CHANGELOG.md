@@ -5,6 +5,23 @@ text of its GitHub release (CI extracts it, see `docs/DEVELOPMENT.md` §7),
 so write it for people installing the app, and add one for every release.
 Design details behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
+## v0.10.7 (unreleased)
+
+### New
+
+- **Playback speed on the right stick.** While a video plays, flick the
+  right stick up or down to change the speed by 0.1, and click it (R3) to
+  switch between normal speed and the last one you set. A speed other
+  than normal shows under the video's title, and stays for the next
+  videos until you change it or close the app.
+- The keys `]`, `[` and `\` do the same, so Steam's controller settings
+  can put them on the back buttons or the trackpads
+  ([how](https://github.com/nicocarbone/DeckVideoPlayer#your-own-buttons)).
+
+### Changed
+
+- *Speed* in the playback menu moves in steps of 0.1 (0.25 before).
+
 ## v0.10.6 (2026-12-06)
 
 ### Changed

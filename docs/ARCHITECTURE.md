@@ -91,7 +91,8 @@ window open with no file loaded.
 `dvp/input.lua` binds every gamepad button and keyboard key once, as forced
 bindings, to an abstract **action** (`up`, `down`, `left`, `right`,
 `confirm`, `back`, `x`, `y`, `menu`, `view`, `lb`, `rb`, `lt`, `rt`,
-`playpause`, `stop`, `quit`). `main.lua` dispatches each action:
+`playpause`, `stop`, `quit`, and for a video only `speed_up`, `speed_down`,
+`speed_toggle`, D107). `main.lua` dispatches each action:
 
 ```
 action ─▶ quit?            → quit()

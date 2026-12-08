@@ -247,7 +247,9 @@ coordinates. libass draws it at those coordinates (verified visually).
 `KEYS[action] = {key names…}`: mpv gamepad names (`GAMEPAD_ACTION_DOWN` =
 A, `_RIGHT` = B, `_LEFT` = X, `_UP` = Y, `GAMEPAD_START` = Menu,
 `GAMEPAD_BACK` = View, shoulders, triggers, D-pad, left stick) plus keyboard
-keys for development. `REPEATABLE` actions auto-repeat while held (mpv's
+keys for development; right stick ↑ ↓, its click and `]` `[` `\` for the
+speed (D107). `PLAYBACK_ONLY` actions (the speed ones) are dropped by
+main.lua's dispatcher outside the player screen. `REPEATABLE` actions auto-repeat while held (mpv's
 `input-ar-delay/rate`). `init(dispatch)` registers one forced binding per
 key. The two gamepad triggers (`ANALOG`) get complex bindings instead: the
 pure `trigger_pull(st, event, now)` counts a down as a pull only after
@@ -1219,6 +1221,11 @@ Layout constants: `HEADER_H`, `FOOTER_H`, `ROW_H`, `ROW_GAP`, `FS`.
   Short seeks are `relative+exact`, long seeks `relative+keyframes`.
   `chapter(dir)`: going back first jumps to the start of the current chapter
   when more than 3 s into it; with no chapters it seeks ±300 s.
+- Speed (D107): pure `speed_step(speed, dir)` (the next tenth, 0.3–3),
+  `speed_toggle(speed, last)` (R3: 1, or `last` from normal speed, nil for
+  none yet), `normal_speed(speed)`, `speed_label(speed)` ("1.3×");
+  `set_speed(speed)` toasts. `last_speed` follows an observer of `speed`;
+  `badges()` shows any other than 1×.
 - Menus: `open_audio_menu` (tracks, then the *Night mode*, *TV speakers* and
   *Headphone surround* toggles when available; `toggle_surround()` and
   `toggle_tvmix()` switch the other one off first (D75) and toast the

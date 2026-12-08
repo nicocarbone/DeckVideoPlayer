@@ -21,6 +21,11 @@ M.KEYS = {
     rb       = {"GAMEPAD_RIGHT_SHOULDER", "PGDWN"},
     lt       = {"GAMEPAD_LEFT_TRIGGER", "HOME", "PREV"},
     rt       = {"GAMEPAD_RIGHT_TRIGGER", "END", "NEXT"},
+    -- Playback speed (D107). The keyboard keys are also there for Steam
+    -- Input, to put these on the Deck's back buttons or trackpads.
+    speed_up     = {"GAMEPAD_RIGHT_STICK_UP", "]"},
+    speed_down   = {"GAMEPAD_RIGHT_STICK_DOWN", "["},
+    speed_toggle = {"GAMEPAD_RIGHT_STICK", "\\"},
     playpause = {"PLAYPAUSE", "PLAY", "PAUSE", "p"},
     stop     = {"STOP"},
     quit     = {"CLOSE_WIN", "POWER", "Q", "Ctrl+q"},
@@ -31,7 +36,12 @@ local REPEATABLE = {
     up = true, down = true, left = true, right = true,
     lb = true, rb = true,   -- not the triggers: holding R2 on "Skip intro"
                             -- must not go on to the next chapter
+                            -- (nor the speed: one flick, one step)
 }
+
+-- Actions for a video only: elsewhere a thumb on the right stick (or on a
+-- trackpad that acts as it) does nothing at all.
+M.PLAYBACK_ONLY = {speed_up = true, speed_down = true, speed_toggle = true}
 
 -- Analog triggers (D90): mpv 0.41 turns them into key presses at a fixed
 -- threshold with no hysteresis, so one pull crossing it slowly gives

@@ -324,6 +324,13 @@ downloaded a video in headless gamescope with real YouTube before
 merging (software decoding: the dev PC's GPU was busy with other work);
 the owner tried it on a Deck.
 
+v0.10.7 (in progress), asked for by a user: **playback speed** on the right
+stick (±0.1) and R3 (normal / last speed), with a badge while it isn't 1×,
+and keyboard keys for them that Steam Input can put on the back buttons
+(D107). Remapping in the app left out (Steam Input does it). Checked in
+headless gamescope and the Flatpak with a virtual controller; the owner
+tried the test build on a Deck.
+
 v0.11.0: not decided yet.
 
 **mpv 0.43** (2027): mpv 0.42.0 and libplacebo 7.387 were planned for

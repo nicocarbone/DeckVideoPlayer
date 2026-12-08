@@ -199,6 +199,7 @@ MODE=flatpak HDR=1 DEVICE=deck-oled tools/headless-run.sh -- key:DOWN key:DOWN k
 # MPV_EXTRA=--msg-level=input=trace to see mpv's key events.
 tools/gamepad-trace.py wobble 3 > .dev/wobble.trace
 GAMEPAD_TRACE=.dev/wobble.trace MODE=flatpak tools/headless-run.sh -- sleep:1 gamepad: gshot:/tmp/pad.png
+# The kinds "speed" and "r3" (right stick, D107) need a video playing first.
 ```
 
 Upgrading mpv: `packaging/flatpak/patches/mpv-gamepad-axes.patch` (D97)
@@ -496,6 +497,11 @@ DECISIONS.md or the README "Known limitations".
     battery for a 1080p VP9 and an AV1 video against a local file;
     *Video → Quality: 1440p* reopens the video where it was, the badge
     says 1440p, the list's next video too, and after a restart.
+19. Playback speed (D107): during a video, right stick ↑ ↓ changes the
+    speed by 0.1 per flick, R3 goes to 1× and back, the badge shows with
+    the controls. Resting or sliding a thumb on the right trackpad while
+    watching doesn't change it by accident. A back button set to the key
+    `]` in Steam's controller layout makes it faster.
 
 ## 9. Recipes for common changes
 

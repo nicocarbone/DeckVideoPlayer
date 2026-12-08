@@ -1686,6 +1686,33 @@ do
     check("old burst ignored", not Player.sustained_drops(old_burst, 30, 10, 15))
     eq("old samples removed (baseline kept)", #old_burst, 2)
     check("no samples", not Player.sustained_drops({}, 5, 10, 15))
+    -- Playback speed (D107)
+    eq("speed: up", Player.speed_step(1, 1), 1.1)
+    eq("speed: down", Player.speed_step(1, -1), 0.9)
+    eq("speed: to a tenth, up", Player.speed_step(1.25, 1), 1.3)
+    eq("speed: to a tenth, down", Player.speed_step(1.25, -1), 1.2)
+    eq("speed: fastest", Player.speed_step(3, 1), 3)
+    eq("speed: slowest", Player.speed_step(0.3, -1), 0.3)
+    -- Every step there and back: no rounding errors, and 1 is hit exactly.
+    local v, steps, ones = 0.3, 0, 0
+    while v < 3 and steps < 100 do
+        v = Player.speed_step(v, 1); steps = steps + 1
+        if v == 1 then ones = ones + 1 end
+    end
+    eq("speed: steps up", steps, 27)
+    while v > 0.3 and steps < 100 do
+        v = Player.speed_step(v, -1); steps = steps + 1
+        if v == 1 then ones = ones + 1 end
+    end
+    eq("speed: steps back", steps, 54)
+    eq("speed: through normal", ones, 2)
+    eq("speed: R3 to normal", Player.speed_toggle(1.3, 1.3), 1)
+    eq("speed: R3 back", Player.speed_toggle(1, 1.3), 1.3)
+    eq("speed: R3 with none set", Player.speed_toggle(1, nil), nil)
+    eq("speed: R3 from a rounded 1", Player.speed_toggle(1.0000001, 1.5), 1.5)
+    eq("speed: label", Player.speed_label(1.1), "1.1×")
+    eq("speed: label of normal", Player.speed_label(1), "1×")
+    eq("speed: label of 1.25", Player.speed_label(1.25), "1.25×")
     eq("remember software", Player.remembered_decoder(true, config.HWDEC_AUTO), "software")
     eq("hardware is the default", Player.remembered_decoder(false, config.HWDEC_AUTO), nil)
     eq("remember hardware when config says no", Player.remembered_decoder(false, "no"), "hardware")
@@ -1939,6 +1966,16 @@ do
     eq("trigger: repeats don't count", pulls({{"down", 10}, {"repeat", 10.5}, {"repeat", 10.55}}), 1)
     eq("trigger: a press event", pulls({{"press", 10}, {"press", 11}}), 2)
     eq("trigger: up alone", pulls({{"up", 10}}), 0)
+    -- No key does two things, and the speed actions exist (D107).
+    local seen, twice = {}, nil
+    for _, keys in pairs(Input.KEYS) do
+        for _, key in ipairs(keys) do
+            if seen[key] then twice = key end
+            seen[key] = true
+        end
+    end
+    eq("each key is bound once", twice, nil)
+    for action in pairs(Input.PLAYBACK_ONLY) do check("keys for " .. action, Input.KEYS[action] ~= nil) end
     check("trigger keys are analog only", Input.ANALOG.GAMEPAD_RIGHT_TRIGGER and Input.ANALOG.GAMEPAD_LEFT_TRIGGER
         and not Input.ANALOG.END)
 end

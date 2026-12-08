@@ -312,6 +312,8 @@ local function help()
             row("L1 / R1", string.format("Seek −%ds / +%ds", cfg.playback.seek_long, cfg.playback.seek_long)),
             row("L2 / R2", "Previous / next chapter (R2 skips an intro or credits)"),
             row("D-pad ↑ ↓", "Volume"),
+            row("Right stick ↑ ↓", "Speed +0.1 / −0.1"),
+            row("R3", "Normal speed / the last one set"),
             row("X / Y", "Subtitles / audio"),
             row("View", "Playback info"),
             row("Menu", "Playback menu"),
@@ -451,6 +453,7 @@ input.init(function(action)
         quit()
         return
     end
+    if input.PLAYBACK_ONLY[action] and state.screen ~= "player" then return end
     -- (Waiting for the screen's refresh switch: a button shows the
     -- library or the video, then does what it does there.)
     if state.returning then show_library() end
