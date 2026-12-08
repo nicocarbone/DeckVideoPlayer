@@ -77,7 +77,7 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   tests: `dev-run.sh` and `headless-run.sh` use `.dev/`;
   `steam_shortcut.py` should be tested against a fake `HOME`.
 
-## Current state (2026-12-06, v0.10.6)
+## Current state (2026-12-08, v0.10.7)
 
 - v0.1.0: local folders + removable media, resume, watched markers,
   refresh-rate matching, HDR passthrough, track menus, Flatpak + SteamOS
@@ -333,6 +333,13 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   the owner tried it on a Deck. The dev PC also runs other heavy jobs:
   its GPU can be out of memory (Vulkan hwdec then crashes mpv there), so
   headless playback tests may need software decoding.
+- v0.10.7 (2026-12-08, D107): during a video the right stick up / down
+  changes the speed by 0.1 and R3 switches between 1× and the last speed
+  set (`speed_*` actions in `dvp/input.lua`, ignored outside playback);
+  a badge while it isn't 1×; keys `]` `[` `\` for Steam Input's back
+  buttons. Asked for by a user; remapping in the app left out. Checked in
+  headless gamescope and the Flatpak with a virtual controller; the
+  owner tried the test build on a Deck.
 - Planned: see `docs/ROADMAP.md`. Next, in order: rename library sources
   (the UI's first text field), in-app SMB (libsmb2 helper), NFS,
   copies from network shares, next episode from *Continue watching*.

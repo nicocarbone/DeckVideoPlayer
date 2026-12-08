@@ -60,6 +60,11 @@
   <url type="donation">https://ko-fi.com/nicocarbone</url>
   <releases>
     <!-- Set the date when tagging the release (docs/DEVELOPMENT.md §7). -->
+    <release version="0.10.7" date="2026-12-08">
+      <description>
+        <p>Playback speed on the right stick: up or down changes it by 0.1, and a click switches between normal speed and the last one set.</p>
+      </description>
+    </release>
     <release version="0.10.6" date="2026-12-06">
       <description>
         <p>yt-dlp 2026.12.06, which follows YouTube's latest changes to its player.</p>
