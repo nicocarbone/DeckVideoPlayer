@@ -331,6 +331,15 @@ and keyboard keys for them that Steam Input can put on the back buttons
 headless gamescope and the Flatpak with a virtual controller; the owner
 tried the test build on a Deck.
 
+v0.10.8 (released 2026-12-14): yt-dlp 2026.12.12 (YouTube client fixes,
+format filters on numbers given as text, fragment download options),
+from the weekly update pull request. Before merging, yt-dlp 2026.12.06
+and 2026.12.12 chose the same formats for four test videos on a Deck
+(1080p, 1440p) and a 4K TV, and the bundle CI built played YouTube (the
+HDR video with several audio languages too, D86), listed a channel and a
+playlist and downloaded a video in headless gamescope (software
+decoding); the owner tried the test build on a Deck.
+
 v0.11.0: not decided yet.
 
 **mpv 0.43** (2027): mpv 0.42.0 and libplacebo 7.387 were planned for

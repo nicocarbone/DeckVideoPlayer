@@ -77,7 +77,7 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   tests: `dev-run.sh` and `headless-run.sh` use `.dev/`;
   `steam_shortcut.py` should be tested against a fake `HOME`.
 
-## Current state (2026-12-08, v0.10.7)
+## Current state (2026-12-14, v0.10.8)
 
 - v0.1.0: local folders + removable media, resume, watched markers,
   refresh-rate matching, HDR passthrough, track menus, Flatpak + SteamOS
@@ -340,6 +340,12 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   buttons. Asked for by a user; remapping in the app left out. Checked in
   headless gamescope and the Flatpak with a virtual controller; the
   owner tried the test build on a Deck.
+- v0.10.8 (2026-12-14): yt-dlp 2026.12.12 through the weekly update pull
+  request, rebase-merged. Before merging, both yt-dlp versions chose the
+  same formats offline (`--load-info-json` of one `-J` fetch per video,
+  the app's `format_spec()`), and its CI bundle played YouTube (the D86
+  HDR video too), listed a channel and a playlist and downloaded a video
+  in headless gamescope; the owner tried the test build on a Deck.
 - Planned: see `docs/ROADMAP.md`. Next, in order: rename library sources
   (the UI's first text field), in-app SMB (libsmb2 helper), NFS,
   copies from network shares, next episode from *Continue watching*.
