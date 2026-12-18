@@ -429,6 +429,35 @@ without it; v0.11.0 went to mpv 0.42, then postponed, D106):
   form factor (Bluetooth headsets). Open: what a Deck reports for its jack,
   Bluetooth and a dock's HDMI (to be logged on a Deck first), and how to
   notice a change mid-film without polling (D75).
+- **Steam's Night Mode off while the app is open** (idea, owner,
+  2026-12-17): an option, off by default, that switches off Steam's warm
+  game mode tint while the app runs and gives it back on quitting.
+  - *How it could work* (read in gamescope's source, not tried on a
+    Deck): Steam sets the root window property `GAMESCOPE_COLOR_NIGHT_MODE`
+    (three floats as 32-bit CARDINALs: amount, hue, saturation; 0,0,0 is
+    off) on its Xwayland server. gamescope reads it from every server's
+    root and keeps one value for the whole screen, the last one written,
+    so the app could write 0,0,0 on its own server (the second one in
+    game mode) through the Xlib FFI `display.lua` already uses for
+    reading. gamescope_control has no request for it.
+  - *Giving it back:* removing the app's property doesn't restore Steam's
+    tint (gamescope then reads "no property" as off). The app has to read
+    Steam's value from Steam's server (`:0`) at quit and write it on its
+    own. Open: whether the Flatpak can reach that server (it only gets
+    its own X socket; Xwayland's abstract socket may be reachable through
+    `--share=network`). If it can't, drop the idea rather than leave the
+    tint off.
+  - *Other open points:* Steam may write the property again during a
+    film (its schedule, the Quick Access toggle, after sleep), which
+    would bring the tint back (acceptable: the user's own choice). A
+    crash or Steam's *Exit game* leaves the tint off until Steam writes
+    again; the launcher could restore it after mpv exits, but not after
+    a kill.
+  - *Testing:* only on a Deck. Headless gamescope doesn't apply Night
+    Mode: its captures came out identical with it on and off, in SDR and
+    HDR (tried 2026-12-17). First step: a test build that only does this
+    and logs whether it can read Steam's value, whether the tint goes, and
+    whether it comes back on quitting.
 - **Frame pacing with `VK_EXT_present_timing`** (waiting on mpv): SteamOS
   3.10 (Preview, November 2026) supports the Vulkan extension in Game
   Mode. It tells a program when each frame actually reached the screen and
