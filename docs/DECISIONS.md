@@ -3835,6 +3835,8 @@ choice.
 
 2026-12-21, asked for by the owner: less stutter in 24-30 fps video (it
 shows most on an OLED), up to the "soap opera" look, off by default.
+The owner's reference for the feature: RTINGS' video
+[Why Modern TVs NEED the Soap Opera Effect](https://www.youtube.com/watch?v=SKn0oi7CG_Y).
 Released in v0.11.0 after four test builds on the owner's Deck. How the
 shader works, pass by pass: [MOTION](MOTION.md).
 

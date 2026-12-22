@@ -32,6 +32,8 @@ Design details behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md).
     ([settings](https://github.com/nicocarbone/DeckVideoPlayer/blob/main/docs/CONFIGURATION.md)).
     How it works is explained
     [here](https://github.com/nicocarbone/DeckVideoPlayer/blob/main/docs/MOTION.md).
+  - Inspired by RTINGS' video
+    [Why Modern TVs NEED the Soap Opera Effect](https://www.youtube.com/watch?v=SKn0oi7CG_Y).
 - *Playback info* (View) shows how long the GPU takes per picture.
 
 ## v0.10.8 (2026-12-14)

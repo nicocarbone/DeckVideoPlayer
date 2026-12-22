@@ -7,6 +7,12 @@ filter that feeds it (`dvp/motion.lua`). The reasons, the scores and what
 was tried and dropped are in [DECISIONS](DECISIONS.md) D108 and D109; the
 user's side is in [INSTALL](INSTALL.md).
 
+**Inspiration:** [Why Modern TVs NEED the Soap Opera Effect](https://www.youtube.com/watch?v=SKn0oi7CG_Y)
+by RTINGS Home Theater (2026, 10 minutes): why the same 24 fps film stutters
+more on a modern, fast screen, and the trade-off between stutter and the
+"soap opera" look that the strengths here let you choose. RTINGS has no part
+in this app.
+
 - [When it is off](#when-it-is-off)
 - [Overview](#overview)
 - [The filter: repeated frames](#the-filter-repeated-frames)

@@ -81,7 +81,8 @@ library artwork).
   blacks, dull colours).
 - **Motion** (*Menu → Video*, off by default): pictures drawn in between a
   24-30 fps video's own, from less stutter to the "soap opera" look.
-  Optional: while it is off, the video is shown exactly as it is.
+  Optional: while it is off, the video is shown exactly as it is. Inspired
+  by RTINGS' [Why Modern TVs NEED the Soap Opera Effect](https://www.youtube.com/watch?v=SKn0oi7CG_Y).
 - **Download subtitles** from OpenSubtitles.com from the subtitle menu
   (needs your own free API key in `config.ini`: see
   [docs/INSTALL.md](docs/INSTALL.md#online-subtitles-opensubtitles)).
