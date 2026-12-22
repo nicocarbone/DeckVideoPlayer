@@ -119,6 +119,36 @@ plays. Delete a folder to forget its downloads.
 | `recently_played` | number | `5` | Recently played videos (local and Plex) listed on the start screen, below the sources (`0` hides the list). Menu → *Remove from recently played* hides one. |
 | `accent_color` | `RRGGBB` | `1A9FFF` | Highlight color. |
 
+## Rendering quality compared
+
+`[display] quality`, or *Rendering quality* in the Video menu (D110). The
+profiles differ in how mpv resizes the picture and, where HDR is shown on an
+SDR screen, how it converts it. Decoding, resolution, frame rate and
+*Motion* are the same in all three.
+
+| | Battery | Balanced | High |
+|---|---|---|---|
+| Enlarging (1080p on a 4K TV; the colour detail of almost any video) | Bilinear: fast, a bit soft | Lanczos: sharp | EWA Lanczos Sharp: a little sharper, cleaner diagonals |
+| Shrinking (4K on a Deck) | Bilinear, simplified: fine detail can shimmer | Hermite: clean | Hermite, as *Balanced* |
+| HDR to SDR | By the brightness stated in the file | The same | Measures each scene's brightness, and brings back some contrast in bright areas |
+| Smooth gradients (skies, dark scenes) | Not dithered: banding can show | Dithered | Dithered |
+| GPU time per picture, 1080p HDR in SDR | 0.05 ms | 0.08 ms | 0.19 ms |
+| GPU time per picture, 4K HDR in SDR | not measured | 0.25 ms | 0.55 ms |
+| *Auto* picks it for | never | Steam Decks, and other devices with a battery | TV boxes, desktops |
+
+GPU times are from the development PC (RTX 4090) on a 1920x1080 screen,
+without Motion's own work. Other devices take much longer; *Playback info*
+(View) shows theirs.
+
+- **4K on a Deck or a laptop:** *Balanced* and *High* look almost the same.
+  Both shrink the brightness the same way; only fine colour detail differs.
+- **1080p or less on a 4K TV:** where *High* helps most, because everything
+  is enlarged.
+- **HDR on an HDR screen:** the HDR to SDR row mostly doesn't apply: the
+  screen gets the HDR picture as it is.
+- **Battery** is for a very slow GPU or a bit more playtime. How much it
+  saves on a Deck over *Balanced* hasn't been measured.
+
 ## Raw mpv options
 
 `~/.config/deckvideoplayer/mpv.conf` is passed with `--include` after the

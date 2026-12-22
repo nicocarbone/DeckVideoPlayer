@@ -199,6 +199,7 @@ See the controls table in the [README](../README.md#controls). Notes:
   GPU about half the time, *Battery* the least. *Auto* is *Balanced* on a
   Steam Deck and other devices with a battery, *High* on the rest. It
   applies at once and to every video on this device.
+  [The three compared](CONFIGURATION.md#rendering-quality-compared).
 - **Look, Grain, Clean-up** (Video menu, SDR videos), for old or
   low-quality video. All off by default, and remembered together for
   the folder (or the show, for Plex and Jellyfin episodes).
