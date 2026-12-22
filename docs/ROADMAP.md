@@ -340,7 +340,11 @@ HDR video with several audio languages too, D86), listed a channel and a
 playlist and downloaded a video in headless gamescope (software
 decoding); the owner tried the test build on a Deck.
 
-v0.11.0: not decided yet.
+v0.11.0 (released 2026-12-21), asked for by the owner: **Motion** in the
+Video menu, off by default: pictures in between those of 24-30 fps videos,
+by a shader of our own (D108, D109, [MOTION](MOTION.md)), and GPU time in
+the info panel. Checked in headless gamescope and the Flatpak; the owner
+tried four test builds on a Deck.
 
 **mpv 0.43** (2027): mpv 0.42.0 and libplacebo 7.387 were planned for
 v0.11.0, built and tried on a Deck, and postponed on 2026-12-06 (D106):
@@ -458,49 +462,14 @@ without it; v0.11.0 went to mpv 0.42, then postponed, D106):
     HDR (tried 2026-12-17). First step: a test build that only does this
     and logs whether it can read Steam's value, whether the tint goes, and
     whether it comes back on quitting.
-- **Motion interpolation** (idea, owner, 2026-12-18): an option, off by
-  default, with strengths from less stutter (24 fps on an OLED) to the
-  "soap opera" look. Possible; simple only in its weakest form. Looked
-  into on 2026-12-18 on the dev PC, nothing tried on a Deck.
-  - *Measured:* every second frame of a real 60 fps phone clip dropped,
-    rebuilt and compared with the real ones (three passages at 720p,
-    30 to 60 and 15 to 30 fps, SSIM of the rebuilt frames; camera motion
-    only, no film, colours treated as SDR):
-
-    | Method | SSIM | |
-    |---|---|---|
-    | Frame repeated (today) | 0.77–0.89 | |
-    | Blending | 0.78–0.91 | double edges on what moves |
-    | Rough GPU shader | 0.90–0.95 | smooth, tears object edges |
-    | FFmpeg `minterpolate` (mci) | 0.96–0.98 | 0.16× real time at 720p on four desktop cores: no use live |
-
-  - *Blending* (mpv's `interpolation=yes` with a `tscale` such as
-    `linear`): settings only, next to no GPU time. Needs
-    `video-sync=display-resample` (D7: not verified on a Deck; in headless
-    gamescope at 48 Hz no frame was mistimed). Softens stutter with
-    ghosting; never a soap opera look.
-  - *Motion compensation in a shader of our own:* works in mpv 0.41
-    (`gpu-next`). `vf=fps` doubles the frames, also hardware-decoded ones;
-    the shader keeps the last frame in a `STORAGE` texture, finds the
-    motion by block matching on a luma pyramid and draws the frame in
-    between. The strength would be how far that frame moves (not tried).
-    Open: the tearing (most of the work), pausing and seeking, cuts,
-    sources above 1080p (motion found at a lower size), HDR, 72 Hz (three
-    frames for one), the picture half a source frame late (about 21 ms at
-    24 fps), refresh matching at the doubled rate (as for deinterlacing,
-    D69).
-  - *GPU time on a Deck:* unknown, and it decides. 0.31 ms per frame at
-    1080p on an RTX 4090; scaled by the GPUs' specifications, a guess of
-    8–15 ms on a Deck, of 21 ms at 48 Hz. More battery in any case.
-  - *Ruled out:* lsfg-vk (CC BY-NC-ND, needs the paid Lossless Scaling;
-    its documentation lists the Flatpak layer for runtimes 24.08 and
-    25.08), RIFE (SVP's table: about an RTX 3070 for 1080p at 48 fps),
+- **Motion interpolation**: done in v0.11.0 (D108, D109,
+  [MOTION](MOTION.md)). Open, on a Deck: the final version's GPU time and
+  battery.
+  - *Ruled out:* mpv's own `interpolation` (needs `display-resample`, D7;
+    blends only), FFmpeg's `minterpolate` (0.16x real time at 720p on four
+    desktop cores), lsfg-vk (CC BY-NC-ND, needs the paid Lossless
+    Scaling), RIFE (SVP's table: about an RTX 3070 for 1080p at 48 fps),
     FFmpeg 9.1's `fruc_vulkan` (NVIDIA's optical flow only).
-  - *First step:* a throwaway test build with *Off*, *Blend*, *Half* and
-    *Full* and the GPU time on screen, for the owner to judge on a Deck
-    OLED. Too slow or too much tearing: drop the shader, and keep *Blend*
-    only if it is liked. A matter of looks with a lot of upkeep, so behind
-    stability and simplicity.
 - **Frame pacing with `VK_EXT_present_timing`** (waiting on mpv): SteamOS
   3.10 (Preview, November 2026) supports the Vulkan extension in Game
   Mode. It tells a program when each frame actually reached the screen and

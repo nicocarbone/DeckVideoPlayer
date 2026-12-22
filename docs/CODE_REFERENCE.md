@@ -874,6 +874,26 @@ works as "static" without per-scene metadata; `dynamic` is read once per
 file). The rows are built in
 `player:hdr_items()`.
 
+## `dvp/motion.lua`: pictures in between (D108)
+
+`ORDER` / `LABELS` (off, blend, light, medium, full), `STRENGTH` (the
+shader's `dvp_motion`). `Motion.new(default, display, looks, video_fps)`
+observes `speed` and `display-fps`. `start(remembered)` at each file,
+`set(choice)`, `update()` (works out again what fits: main.lua calls it
+when refresh matching answers or deinterlacing starts), `active()`,
+`possible()` (false for videos that are smooth already), `label()`,
+`describe()` (info panel). It hands `{strength, n, graph}` to
+`looks:set_motion()`, which owns `vf` and `glsl-shaders`.
+
+Pure: `normalize(value)`, `repeats(fps, hz, speed)` (2, 3, or nil and
+"fps" / "speed" / "screen"), `graph(fps, n)` (the FFmpeg graph, labelled
+`dvp-motion`), `fits(osd_dimensions)` (up to 4K), `gpu_time(vo_passes)`.
+
+`shaders/dvp-motion.glsl` runs before grain and CRT. [MOTION](MOTION.md)
+explains it pass by pass: parameters, what it keeps between frames, the
+search, the drawing, every constant, and what to mind when changing it.
+D108 and D109 say why each rule is there.
+
 ## `dvp/looks.lua`: looks for old SD video (D69)
 
 Three settings, `SETTINGS` = look (off / crt_light / crt / crt_strong:

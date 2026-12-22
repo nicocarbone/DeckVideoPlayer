@@ -60,6 +60,11 @@
   <url type="donation">https://ko-fi.com/nicocarbone</url>
   <releases>
     <!-- Set the date when tagging the release (docs/DEVELOPMENT.md §7). -->
+    <release version="0.11.0" date="2026-12-21">
+      <description>
+        <p>Motion, an optional setting in the Video menu that draws pictures in between those of 24-30 fps videos, from less stutter to the "soap opera" look. It is off by default, and videos look exactly as before unless you turn it on.</p>
+      </description>
+    </release>
     <release version="0.10.8" date="2026-12-14">
       <description>
         <p>yt-dlp 2026.12.12, which follows YouTube's latest changes.</p>

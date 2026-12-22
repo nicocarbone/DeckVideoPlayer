@@ -27,6 +27,7 @@ non-trivial.
 | HTTP (curl) for all network features | `…/dvp/http.lua` |
 | Headphone surround | `…/dvp/surround.lua`, `app/share/deckvideoplayer/hrtf/` (made by `tools/equalize-hrtf.py`, D48) |
 | TV speaker mix (5.1/7.1 to stereo, clearer dialogue) | `…/dvp/tvmix.lua` (D75), rows in `player:audio_items()` |
+| Motion (pictures in between, D108) | `…/dvp/motion.lua` (choices, when, the filter), `app/share/deckvideoplayer/mpv/shaders/dvp-motion.glsl` (the search and drawing; explained in `docs/MOTION.md`, keep both in step), set through `…/dvp/looks.lua` |
 | About panel, version, build info | `…/dvp/about.lua`, `…/dvp/version.lua`, `scripts/build-info.sh` |
 | HDR choices (Video menu) | `…/dvp/hdr.lua` (D52), rows in `player:hdr_items()` |
 | Video info panel (library) | `…/dvp/videoinfo.lua` (ffprobe / Plex / Jellyfin metadata, D50) |
@@ -77,7 +78,7 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   tests: `dev-run.sh` and `headless-run.sh` use `.dev/`;
   `steam_shortcut.py` should be tested against a fake `HOME`.
 
-## Current state (2026-12-14, v0.10.8)
+## Current state (2026-12-21, v0.11.0)
 
 - v0.1.0: local folders + removable media, resume, watched markers,
   refresh-rate matching, HDR passthrough, track menus, Flatpak + SteamOS
@@ -346,10 +347,20 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   the app's `format_spec()`), and its CI bundle played YouTube (the D86
   HDR video too), listed a channel and a playlist and downloaded a video
   in headless gamescope; the owner tried the test build on a Deck.
+- v0.11.0 (2026-12-21, D108, D109): *Motion* in the Video menu, off by
+  default (Blend / Light / Medium / Full, remembered per movie or season):
+  a filter repeats each frame two or three times and
+  `shaders/dvp-motion.glsl` draws the repeats part of the way
+  (`docs/MOTION.md`). With it off no filter or shader is loaded, and the
+  picture is bit-identical to v0.10.8's. *GPU time* in the info panel.
+  Nineteenth audit (ISSUES.md Part XIX) reviewed in D109. Checked in
+  headless gamescope and the Flatpak, not with server or online videos;
+  the owner tried four test builds on a Deck (GPU time and battery of the
+  final one not measured there).
 - Planned: see `docs/ROADMAP.md`. Next, in order: rename library sources
   (the UI's first text field), in-app SMB (libsmb2 helper), NFS,
   copies from network shares, next episode from *Continue watching*.
-  v0.11.0: not decided yet. mpv stays 0.41: 0.42 was tried and
+  mpv stays 0.41: 0.42 was tried and
   postponed (D106: a patch needed for game mode, HDR passthrough
   changed); the owner will look at mpv 0.43 in 2027.
   v0.12.0: the app's own signed Flatpak repository on GitHub Pages,

@@ -1,12 +1,175 @@
 # Code Audit: Findings & Optimization Opportunities
 
-**Status review (2026-12-05, after v0.10.3):** every finding in Parts I–XVIII was checked
+**Status review (2026-12-21, after v0.10.8):** every finding in Parts I–XIX was checked
 against the code. Each has a **Status** line: *Solved*, *Partly solved*
 (the rest declined, with the reason), *Not solved (declined)* with the
 reason, *Accepted (by design)*, or *Not a bug* (the finding doesn't match the code). The reasoning for each part is in
 `docs/DECISIONS.md` (Part I: D20–D26, II: D35, III: D39, IV: D40, V: D45,
 VI: D49, VII: D53, VIII: D59, IX: D68, X: D70, XI: D78, XII: D80, XIII: D85,
-XIV: D92, XV: D96, XVI: D98, XVII: D101, XVIII: D104).
+XIV: D92, XV: D96, XVI: D98, XVII: D101, XVIII: D104, XIX: D109).
+
+---
+
+# Part XIX — v0.11.0 Candidate Audit: Motion Interpolation (`D108`, 2026-12-21)
+
+All `1452` Lua checks, `30` Python tests, and `25` C gamepad checks in `tests/run.sh` pass. The uncommitted **`v0.11.0`** motion-interpolation candidate (`D108`: `shaders/dvp-motion.glsl`, `dvp/motion.lua`, `dvp/looks.lua`, `dvp/player.lua`, `dvp/videomemory.lua`, `dvp/config.lua`, `main.lua`, `config.ini`) was audited for shader correctness, safety/vulnerabilities, lifecycle bugs, and GPU performance on Steam Deck (RDNA 2, battery) and Steam Machine (4K), and verified live under `mpv v0.41.0` (`vo=gpu-next`, Vulkan) in headless gamescope:
+
+* **Safety & security check:** No command/filter injection or out-of-bounds GPU memory writes found. `Motion.graph(fps, n)` only formats bounded numbers (`8 <= fps <= 31`, `n` ∈ `{2, 3}`) into mpv's native `vf` table (no shell); `DVPM_LAST` (`3840×2160`) and `DVPM_SMALL`/`DVPM_FIELD` (`320×1024`) are bounds-guarded (`w <= 3840, h <= 2160, h < 3*w`) and all compute dispatches check bounds; all `uint` atomic sums stay well below `UINT_MAX` (worst-case `dvpm_light` ≈ `1.23e9 < 4.29e9`); `config.lua`, `videomemory.lua`, and `looks.lua` cleanly validate options and preserve user shaders/filters.
+* **Shader math check:** Bidirectional symmetric coordinates (`pa = pos - t*2h`, `pb = pos + (1-t)*2h`), the `spoken()` occlusion/ghosting check (fixed-point midpoint walk with `side = ±1`), and the shared-texture covariance term (`q/N - m² - s/N + e² = 4·Cov(a, b)`) are mathematically sound.
+* **Shader compilation & profiling (`vo=gpu-next` Vulkan, RTX 4090):** Compiles cleanly with zero warnings/errors. Measured Motion GPU time: `0.409 ms` at `1280×800` (`0.468 ms` total) and `1.140 ms` at `3840×2160` (`1.451 ms` total, `frame in between` = `0.699 ms` avg / `1.380 ms` peak = **61%** of Motion time).
+
+Below are the verified bugs and high-impact GPU optimizations found in the `v0.11.0` candidate.
+
+---
+
+## 1. Correctness & Lifecycle Bugs (`shaders/dvp-motion.glsl`, `dvp/motion.lua`)
+
+### 1.1. `shaders/dvp-motion.glsl`: `Motion: Blend` (`dvp_motion = 0`) is completely broken — `frame in between` is never executed
+
+> **Status: Solved** (D109). Right, and it was so in the second and third test builds: *Blend* has a pass of its own now. Checked on gamescope's output: every picture in between shows both positions.
+
+* **Severity:** High (Bug)
+* **Location:** `app/share/deckvideoplayer/mpv/shaders/dvp-motion.glsl` (`edges` line 562, `frame in between` lines 575–582 & 618–620)
+* **Problem:** Verified in headless gamescope (`vo-passes` + captured frames on a moving-box test video):
+  * `frame in between` declares `//!BIND DVPM_WAY` (line 580).
+  * `DVPM_WAY` (`edges`, line 562) has `//!WHEN dvp_motion 0 >`.
+  * When `Motion: Blend` sets `dvp_motion = 0`, `edges` does not run, `DVPM_WAY` does not exist, and libplacebo **silently skips the entire `frame in between` pass**! The `if (dvp_motion <= 0.0)` blending branch at lines 618–620 is **100% unreachable dead code**.
+  * Verified output: `vo-passes` with `dvp_motion=0` runs 11 wasted Motion passes (`bars`, `picture area`, `small copy`, `new frame?`, `phase`, `half`, `quarter`, `eighth`, `last frame`, `keep this frame`, `keep the small copy`, `0.119 ms`) and omits `frame in between` completely; captured gamescope frames show `0` blended pixels (`80 → 80 → 96`, identical to `Motion: Off`).
+* **Suggested Fix:** Either split `Blend` into its own tiny `//!WHEN dvp_motion 0 ==` pass (binding only `HOOKED`, `DVPM_PREV`, `DVPM_STATE` — which also skips `bars`, `picture area`, `DVPM_L2`–`L4`, and `DVPM_WAY` cleanly!), or bind `DVPM_FIELD` instead of `DVPM_WAY` / make `edges` produce a tiny dummy pass only when `dvp_motion > 0` (the dedicated `Blend` pass is much cleaner and faster).
+
+---
+
+### 1.2. `shaders/dvp-motion.glsl`: `BLACK = 0.02` in `bars` treats visible HDR10 shadows (up to ~4 nits) as black bars, and `dvpm_area` causes GLSL `clamp()` UB on black/tiny-dot frames
+
+> **Status: Partly solved** (D109). (1) Not as described: HDR reaches `SCALED` PQ-coded, scaled or not (code 0.42 reads 0.42 in mpv 0.41), so 0.02 is far below 1 nit there and dark HDR scenes were safe. The same mistake was real for **SDR**, which is linear when scaled: 0.02 was a visible dark grey. Every comparison is of coded values now. (2) Solved: an area under a third of the picture counts as the whole picture, and unset means whole.
+
+* **Severity:** Medium–High (Bug — HDR10 & Shader UB)
+* **Location:** `app/share/deckvideoplayer/mpv/shaders/dvp-motion.glsl` (`bars` lines 88 & 96, `picture area` lines 113–122, `small copy` line 143, `frame in between` lines 589–590 & 625)
+* **Problems:**
+  1. **`BLACK = 0.02` is far too high for linear HDR10:** Verified on `.dev/test-media/Videos/HDR10 Sample 2160p.mkv`: because `vo=gpu-next` decodes PQ to **linear light** before `SCALED` (`1.0` = 203 nits SDR reference white), `0.02` linear equals **~4.06 nits** (PQ code `~0.42`). On `HDR10 Sample 2160p.mkv`, **16.4%** of all pixels (`37,714 / 230,400`) fall in `0.0005 < max(SCALED) < 0.02` and are classified as black bars by `bars`. In any dark HDR10 scene lasting >2 s (`dvpm_smaller > 96u`), `dvpm_area` shrinks into real dark content near the frame borders and line 625 stops interpolating those regions (producing a sharp seam between interpolated and non-interpolated shadow areas).
+  2. **GLSL `clamp()` undefined behavior when `dvpm_area` is uninitialized or inverted:**
+     * On an all-black video opening, `picture area` returns early (`a.z <= a.x`), leaving `dvpm_area = vec4(0.0)`. `small copy` (line 143) then executes `clamp(pos, vec2(0.0) + HOOKED_pt, vec2(0.0) - HOOKED_pt)` with **`minVal > maxVal`** (undefined per GLSL §8.3).
+     * Worse, if a dark intro has a 1–4 px bright dot/cursor, `a.z <= a.x` (line 113) is false, and then line 115 (`a.xy += 2.0; a.zw -= 2.0`) **inverts `a`** (`a.z <= a.x`), writing an inverted `dvpm_area` and hitting `clamp()` UB in both `small copy` and `frame in between` (`prev()`/`next()`).
+* **Suggested Fix:**
+  * Lower `BLACK` for linear light (or compare `pow(max(c.r, max(c.g, c.b)), 0.45)` against a perceptual threshold, e.g. `~0.08` ≈ `0.0036` linear ≈ `0.7` nits in HDR10 and `~0.0036` in gamma SDR — or pass whether the video is HDR as a parameter).
+  * In `picture area`, check `if (a.z <= a.x + 2.0 || a.w <= a.y + 2.0) return;` **after** the `±2.0` inset, and fall back to `vec4(0.0, 0.0, 1.0, 1.0)` whenever `dvpm_area.z <= dvpm_area.x` in `small copy` and `frame in between`.
+
+---
+
+### 1.3. `shaders/dvp-motion.glsl`: No `HOOKED_size` change detection or `Blend → Full` reset in `DVPM_STATE`
+
+> **Status: Solved** (D109). Another size starts over; no motion found yet counts as another scene.
+
+* **Severity:** Medium (Bug / State Invalidation)
+* **Location:** `app/share/deckvideoplayer/mpv/shaders/dvp-motion.glsl` (`DVPM_STATE` lines 42–61, `phase` lines 168–185, `frame in between` lines 616–625)
+* **Problems:**
+  1. **Picture mode change (Fit ↔ Fill ↔ Stretch ↔ Crop) or window resize:** Changing `HOOKED_size` mid-playback does not mark `dvpm_stale = 1u` or reset `dvpm_area`. When `HOOKED_size` grows (e.g., Fit → Fill/Crop), `DVPM_PREV` reads uninitialized/stale regions of `DVPM_LAST`, `DVPM_SMALL` holds stale pixels from the old dimensions, and `dvpm_area` retains the previous crop/letterbox bounds for ~2 s.
+  2. **Switching `Blend` → `Light`/`Medium`/`Full` in the Video menu:** `looks.lua` only updates `glsl-shader-opts` (`dvp_motion`), keeping `DVPM_STATE` and `DVPM_FIELD` alive. Because `tidy` didn't run during `Blend`, `dvpm_blocks` is `0` (`all = 0.0`, so `0.0 > 0.0` does not trip the cut guard) and `DVPM_FIELD` contains stale/zero vectors until the next `phase == 1` frame.
+* **Suggested Fix:** Store `dvpm_last_w`, `dvpm_last_h` in `DVPM_STATE`; whenever `ivec2(HOOKED_size) != ivec2(dvpm_last_w, dvpm_last_h)`, set `dvpm_stale = 1u`, reset `dvpm_area = vec4(0.0)` and `dvpm_smaller = 0u`, and update the stored size. Also treat `dvpm_blocks == 0u` as stale in `frame in between` (`if (dvpm_blocks == 0u || ...)`).
+
+---
+
+### 1.4. `dvp/motion.lua` & `shaders/dvp-motion.glsl`: Screens larger than 3840×2160 (DCI 4K `4096×2160`, 5K, ultrawide `5120×1440`) still attach `lavfi`, claim active, and run `bars` + `picture area`
+
+> **Status: Solved** (D109). Off above 3840x2160 in Lua (*picture too large*) and for every pass.
+
+* **Severity:** Medium (Bug / Wasted GPU)
+* **Location:**
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/motion.lua` (`M:update` lines 99–109)
+  * `app/share/deckvideoplayer/mpv/shaders/dvp-motion.glsl` (`bars` lines 78–86, `picture area` lines 102–109)
+* **Problem:** Verified in headless gamescope at `4096×2160` (`--fullscreen --keepaspect=no`): `dvp-motion.glsl` skips interpolation when `HOOKED.w >= 3841` or `HOOKED.h >= 2161`, **but**:
+  1. `bars` and `picture area` have **no `//!WHEN` guard**, so both still run on every frame (`400k` threads doing global atomics on `4096×2160`).
+  2. `dvp/motion.lua` never checks `osd-dimensions` against `3840×2160`: it still attaches the `lavfi` frame-duplicating filter (`split/setpts/interleave`), forcing mpv to scale and tone-map 2×–3× as many >4K frames for zero interpolation, while Video menu and Playback Info claim `"Full · 24 to 48 fps"`.
+* **Suggested Fix:** Add `//!WHEN HOOKED.w 3841 < HOOKED.h 2161 < * HOOKED.h HOOKED.w 3 * < *` (and `dvp_motion 0 >`) to `bars` and `picture area`, and check window/video output dimensions (`<= 3840×2160`) in `Motion:update()` (observing `osd-dimensions` like `looks.lua` already does) so `lavfi` isn't attached above 4K.
+
+---
+
+## 2. GPU Optimization for Steam Deck (RDNA 2, Battery) & Steam Machine (4K) (`shaders/dvp-motion.glsl`)
+
+### 2.1. `shaders/dvp-motion.glsl`: Eliminate wasted full-screen & search-pyramid passes on real frames (`phase == n`) and in `Blend` mode
+
+> **Status: Partly solved** (D109). (2) Solved: *edges* does nothing on real frames (half its cost at 1280x800). (3) Solved: no search passes in *Blend*, bars only for new frames. (1) Not solved (declined): `discard` measured 142 to 138 us at 4K.
+
+* **Severity:** High (Performance / Battery — Steam Deck & 4K Steam Machine)
+* **Location:** `app/share/deckvideoplayer/mpv/shaders/dvp-motion.glsl` (`bars` line 78, `half`–`eighth` lines 187–210, `last frame` lines 516–526, `edges` lines 552–573)
+* **Problem:** Verified via `vo-passes` at `1280×800` and `3840×2160`:
+  1. **`last frame` (`DVPM_PREV`, line 523) wastes 50% of its bandwidth writing zeros:** At `3840×2160`, `last frame` takes **`0.130 ms` avg / `0.143 ms` peak** (**11.4%** of total Motion GPU time). On `phase == n` (50% of frames at `n = 2`), `return vec4(0.0);` still writes **66.4 MB of zeros** to `DVPM_PREV` even though `frame in between` never reads it. Using `discard;` when `dvpm_phase >= uint(dvp_motion_n + 0.5) || dvpm_stale > 0u` eliminates those ROP/VRAM writes.
+  2. **`edges` (`DVPM_WAY`, line 564) runs full cost on `phase == n`:** Takes `0.030 ms` avg / `0.033 ms` peak at `1280×800` (`0.035 ms` avg at 4K) — ~1M `imageLoad`s from `DVPM_FIELD` on **every** frame, even on `phase == n` when `DVPM_WAY` is never read. Adding `if (dvpm_phase >= uint(dvp_motion_n + 0.5) || dvpm_stale > 0u) return vec4(0.0);` (or storing `DVPM_WAY` persistently and only computing it on `phase == 1`, right after `tidy`) cuts `edges` cost by **50% at `n = 2` and 67% at `n = 3`**.
+  3. **`bars`, `picture area`, and `half`/`quarter`/`eighth` (`DVPM_L2`–`L4`) run on every repeat and in `Blend` mode:** None of these have `//!WHEN dvp_motion 0 >`, and `bars` + `L2`–`L4` run on `phase 2`/`3` even though the search only runs on `phase == 1` (`bars` only needs to run on new frames, e.g. after `phase` when `dvpm_phase == 1u`, or at `1/2` the rate; `L2`–`L4` should have `//!WHEN dvp_motion 0 >` and early-return when `dvpm_phase != 1u`).
+
+---
+
+### 2.2. `shaders/dvp-motion.glsl`: Global atomic contention on RDNA 2, undeduplicated search candidates, and 4K per-pixel low-res redundancy in `frame in between`
+
+> **Status: Not solved (declined)**, but for the `pow` (D109). Measured on the dev PC: skipping (0, 0) was slower (27 to 33 us), dropping repeated candidates in *spread* too (16 to 18 us). Atomics: these passes take 7 us; whether the Deck's driver already merges them could not be confirmed, so there is no gain to show for the extra code. Scores per small pixel would be coarser at edges, which is what the owner looks at, and Motion's cost is fine on the Deck. The 66 MB are accepted (a shader's texture has a fixed size).
+
+* **Severity:** High (Performance / Battery — Steam Deck & 4K Steam Machine)
+* **Location:**
+  * Atomic storms: `bars` (lines 97–98), `new frame?` (lines 160–163), `tidy` (lines 503–505)
+  * Search redundancy: `DVPM_V4` (lines 266–271), `DVPM_V3` (lines 309–318), `DVPM_V2` (lines 356–359), `DVPM_V1` (lines 413–416), `spread` (lines 480–487)
+  * Edge synthesis (`frame in between`): lines 644–657 (**61%** of total Motion GPU time at 4K: `0.699 ms` avg / `1.380 ms` peak on RTX 4090)
+* **Problems:**
+  1. **Serialized global atomics on a single cache line:** On AMD RDNA 2 (Steam Deck & Steam Machine), global atomics to the same 64-byte cache line in `DVPM_STATE` serialize in L2:
+     * `bars`: up to `384,000` threads × 2 `atomicMax`s at 4K (`133k` on Deck).
+     * `new frame?`: `57,600` threads × 3–4 `atomicAdd`s on **every** output frame (~200k global atomics, 48–90×/s).
+     * `tidy`: `57,600` threads × 3 `atomicAdd`s (`173k` global atomics).
+     Reducing per workgroup in `shared` memory first (`//!COMPUTE 16 16` or `8 8`) cuts global atomics by **64×–256×**.
+  2. **Redundant `mismatch()` evaluations across search passes:**
+     * `DVPM_V4` (line 267) and `DVPM_V3` (line 314) `3×3` refinement loops always re-test offset `(0, 0)` (`h = from`), which is already `best` (50 wasted texture fetches per block).
+     * `DVPM_V3` (`v[9]`), `DVPM_V2` (`v[9]`), `DVPM_V1` (`v[5]`), and especially `spread` (`DVPM_V0`, 13 ring samples) do **not** deduplicate candidate vectors before calling `mismatch()`. On uniform backgrounds or smooth camera pans where neighbors share the same vector, `spread` runs `mismatch()` (18 texture fetches + `sqrt`) up to **12 redundant times** on the exact same vector. Deduplicating candidates (skip if within `0.2` of an already-tested vector) gives identical results while cutting search work significantly on typical scenes.
+  3. **Low-res `block()` + `spoken()` repeated per 4K pixel & `pow()` in `frame in between`:**
+     * `frame in between` accounts for **61%** of all Motion GPU time at 4K (`1.380 ms` peak on an RTX 4090, which scales up sharply on an RDNA 2/3 Steam Machine). For every edge pixel, it runs up to `14 × (10 full-res taps + 18 DVPM_L1 taps in block() + up to 8 taps in spoken())` = up to **504 texture fetches per pixel**!
+     * Both `block(tried[k], t)` and `spoken(...)` operate purely at `320`-wide `DVPM_L1` resolution — at 4K, **`12 × 12 = 144` neighboring 4K pixels** in the same `DVPM_L1` cell repeat identical low-res fetches. Pre-evaluating or caching per-`DVPM_L1` candidate scores (or dropping `block()`/`spoken()` to a `320`-wide pass for the top K edge candidates per block, leaving `frame in between` to only evaluate the 5 full-res `apart()` taps on the surviving top 3–4 candidates!) would cut 4K `frame in between` time dramatically with minimal or zero quality loss.
+     * On line 656, `pow(0.02 / (0.02 + cost[k] - low), 2.0 * SHARP)` with `SHARP = 1.0` invokes transcendental `pow()` up to 14 times per edge pixel instead of `float r = 0.02 / (0.02 + cost[k] - low); float w = r * r;`.
+  4. **Fixed 66.4 MB VRAM footprint on Steam Deck:** `DVPM_LAST` (`//!SIZE 3840 2160`, `rgba16f`) reserves **66.4 MB** of unified APU memory even on a `1280×800` Steam Deck (which uses only `8.2 MB`, 12% of it). Acceptable if the Steam Deck has memory headroom, worth keeping in mind if VRAM pressure ever shows up on 4K HEVC/AV1 streams.
+
+---
+
+## 3. Lua Integration, Steam Machine 120 Hz & Info Panel Notes (`dvp/motion.lua`, `dvp/looks.lua`, `dvp/player.lua`, `main.lua`)
+
+### 3.1. `main.lua` & `dvp/motion.lua`: Double filter/shader apply on startup, interlaced attach-then-teardown, and stale open Video menu
+
+> **Status: Partly solved** (D109). (2) An open menu is refreshed; attaching Motion before the first interlaced frame can't be avoided simply (mpv only knows then). (1) Not solved (declined): only with a look and Motion on, once per file, before the first pictures.
+
+* **Severity:** Low–Medium (Startup Hitch / Minor UI Bug)
+* **Location:**
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/main.lua` (`file-loaded` lines 628–630, `deinterlace-active` lines 664–670)
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/motion.lua` (`M:start` lines 83–88, `M:update` lines 99–109)
+* **Problems:** Verified in `mpv`:
+  1. **Double `looks:apply()` at `file-loaded`:** When a video has both Looks/Color range and Motion enabled, `ctx.looks:start()` (line 628) sets `glsl-shaders` and `vf` **without** Motion, and two lines later `ctx.motion:start()` (line 630) sets `glsl-shaders` and `vf` **again** with Motion — causing two filter-graph builds and shader compilations on startup.
+  2. **Interlaced videos (25i/29.97i) attach Motion then immediately tear it down:** At `file-loaded`, `deinterlace-active` is still `false` (`container-fps = 29.97`), so `motion:start()` attaches `lavfi` and compiles the 701-line shader; milliseconds later `deinterlace-active` becomes `true` (`59.94 fps`) and `motion:update()` immediately tears both down. If the Video menu happens to be open when `deinterlace-active` fires, `menu:refresh()` is not called (unlike `looks.on_change`), leaving the `Motion` row enabled instead of `"Up to 30 fps only"`.
+* **Suggested Fix:**
+  * Run `display:match()` before `looks:start()` and pass initial motion into `looks:start()` (or defer `looks:apply()` until both are initialized) so `vf` and `glsl-shaders` are set once.
+  * Call `if menu:is_open() then menu:refresh() end` in `main.lua`'s `deinterlace-active` handler when `motion:possible()` changes.
+
+---
+
+### 3.2. `dvp/motion.lua` & `dvp/player.lua`: Fixed-120 Hz pulldown trade-off, `gpu_time()` peak sum, speed budget, and VFR `interleave` edge case
+
+> **Status: Partly solved** (D109). (3) Solved: real, frames came as 0, 1, 0, 1; copies are now early by a part of the gap there is. (2) The time there is follows the speed; the peak stays a sum (an upper bound, said in the code). (1) Accepted: on a fixed 120 Hz screen 48 pictures come unevenly (2 and 3 refreshes), still far smoother than 24; in D109.
+
+* **Severity:** Low (Edge Cases / Accuracy)
+* **Location:**
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/motion.lua` (`M.repeats` lines 36–47, `M.graph` lines 53–64, `M.gpu_time` lines 142–153)
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/player.lua` (`M:info_lines` lines 1220–1226)
+* **Notes:**
+  1. **Fixed 120 Hz TVs (non-VRR Steam Machine) with 24 fps video:** `Motion.repeats(23.976, 120)` picks `n = 2` (`48 fps`). On a **VRR** 120 Hz TV, VRR adapts smoothly to 48 Hz; on a **fixed** 120 Hz TV without VRR, `120 / 48 = 2.5` converts native even 5:5 pulldown into **3:2 judder** (while `n = 2` on 48/96 Hz or `n = 3` on 72/144 Hz is even). Worth noting in docs or preferring 48/72/96 Hz when refresh matching is available.
+  2. **`Motion.gpu_time()` sums mutually exclusive peaks & `GPU time` ignores `speed`:** Summing `p.peak` across all passes adds phase-1 peaks (`search`, `frame in between`) with phase-`n` peaks (`keep this frame`), which never occur on the same frame and therefore over-reports true single-frame peak GPU time. Also, `1000 / rate` at `player.lua:1223` uses `estimated-vf-fps` without multiplying by `speed` when `speed ~= 1`.
+  3. **VFR / closely spaced PTS in `Motion.graph()`:** On variable-frame-rate files where two frames are closer than `1 / (n * fps)`, subtracting `(n - i) / n / fps` in `setpts` can make `[b1]` of frame `k+1` sort ahead of `[a2]` of frame `k` in `interleave`, emitting frames out of order (`k, k+1, k, k+1`). Rare on constant-frame-rate films/TV, possible on phone/screen VFR clips.
+
+---
+
+## 4. v0.11.0 Motion Interpolation (Part XIX) Summary Checklist
+
+- [x] (D109) **Fix `Motion: Blend` (`shaders/dvp-motion.glsl`):** Split `Blend` (`dvp_motion == 0`) into its own pass (or stop binding `DVPM_WAY` when `dvp_motion == 0`) so `Blend` actually blends frames and skips `bars` / `L2`–`L4` / `edges`.
+- [x] (the threshold was wrong for SDR, not HDR: D109) **Fix HDR10 `BLACK` threshold & `dvpm_area` `clamp()` UB (`shaders/dvp-motion.glsl`):** Adjust `BLACK` for linear HDR10 (`0.02` = ~4 nits, matching 16.4% of real HDR10 pixels), validate `a.z > a.x + 2` after the `±2` inset, and fall back to `(0, 0, 1, 1)` when `dvpm_area` is unset.
+- [x] (D109) **Invalidate state on size/mode change (`shaders/dvp-motion.glsl`):** Track `HOOKED_size` in `DVPM_STATE` to mark `dvpm_stale = 1u` + reset `dvpm_area` on Picture-mode/resize changes, and treat `dvpm_blocks == 0u` as stale.
+- [x] (D109) **Guard >4K in both Lua & shader (`dvp/motion.lua`, `shaders/dvp-motion.glsl`):** Add `//!WHEN` to `bars` + `picture area`, and disable `Motion` (`lavfi` + shader) when output dimensions exceed `3840×2160`.
+- [ ] (edges, Blend and bars done; the rest measured no better, or declined: D109) **GPU optimizations for Steam Deck & 4K Steam Machine (`shaders/dvp-motion.glsl`):**
+  - Use `discard;` in `last frame` (`DVPM_PREV`) and early-return in `edges` (`DVPM_WAY`) on `phase == n` / `dvpm_stale > 0u`, and gate `bars` + `L2`–`L4` on `dvp_motion > 0` / `phase == 1`.
+  - Add workgroup `shared` reductions before `atomicMax`/`atomicAdd` in `bars`, `new frame?`, and `tidy`.
+  - Skip `(0, 0)` re-evaluation in `DVPM_V4`/`DVPM_V3`, deduplicate candidates in `DVPM_V3`–`V0` (`spread`), replace `pow(..., 2.0 * SHARP)` with `r * r`, and consider hoisting low-res `block()`/`spoken()` out of the 4K per-pixel edge loop.
+- [x] (double apply declined: D109) **Lua polish (`main.lua`, `dvp/motion.lua`, `dvp/player.lua`):** Avoid double `looks:apply()` at `file-loaded`, refresh open menu on `deinterlace-active`, and factor `speed` into the `GPU time` budget display.
 
 ---
 

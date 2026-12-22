@@ -5,6 +5,35 @@ text of its GitHub release (CI extracts it, see `docs/DEVELOPMENT.md` §7),
 so write it for people installing the app, and add one for every release.
 Design details behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
+## v0.11.0 (2026-12-21)
+
+### New
+
+- **Motion: smoother movement, if you want it.** Films and most series
+  have 24 to 30 frames a second, which can look like stutter in slow pans,
+  above all on an OLED screen. *Motion* (Menu → Video, while a video plays)
+  draws new pictures in between the video's own:
+  - *Blend* mixes two frames: softer, with double edges on what moves.
+  - *Light*, *Medium* and *Full* follow what moves, from a little less
+    stutter to the evenly smooth "soap opera" look.
+
+  **It is optional and off by default. Unless you turn it on, nothing is
+  added to your videos: they look exactly as in the version before.** Your
+  choice is remembered per movie or season, so turning it on for one
+  doesn't change the others, and *Off* brings the original back at once.
+
+  Good to know when it is on:
+  - It works with videos of up to 30 frames a second, HDR ones too.
+    Subtitles and menus aren't affected.
+  - The new pictures are a guess. Fast movement, and patterns such as
+    fences, can look soft or torn at the edges. *Light* shows it least.
+  - It uses more battery. If frames are dropped, turn it off.
+  - To start every video with it, set `motion` in `config.ini`
+    ([settings](https://github.com/nicocarbone/DeckVideoPlayer/blob/main/docs/CONFIGURATION.md)).
+    How it works is explained
+    [here](https://github.com/nicocarbone/DeckVideoPlayer/blob/main/docs/MOTION.md).
+- *Playback info* (View) shows how long the GPU takes per picture.
+
 ## v0.10.8 (2026-12-14)
 
 ### Changed

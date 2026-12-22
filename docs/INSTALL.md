@@ -181,6 +181,18 @@ See the controls table in the [README](../README.md#controls). Notes:
   OpenSubtitles results in your `subtitle_languages`; "Exact" marks
   subtitles made for this very file. A downloads and selects one, and it
   loads automatically next time. See [Online subtitles](#online-subtitles-opensubtitles).
+- **Motion** (Video menu, videos of up to 30 fps, off by default) draws
+  pictures in between the video's own, so movement stutters less. While it
+  is off, nothing is added and the video is shown exactly as it is:
+  - *Blend* mixes two frames: softer, with double edges on what moves.
+  - *Light*, *Medium*, *Full* follow what moves. *Full* is the evenly
+    smooth "soap opera" look. Fast movement can tear at its edges.
+
+  It works the GPU harder and uses more battery. *Playback info* (View)
+  shows the GPU time per picture; if frames are dropped, turn it off. At
+  faster playback speeds it pauses by itself when the screen has no room
+  for more pictures. Remembered per movie or season. How it works:
+  [MOTION](MOTION.md).
 - **Look, Grain, Clean-up** (Video menu, SDR videos), for old or
   low-quality video. All off by default, and remembered together for
   the folder (or the show, for Plex and Jellyfin episodes).

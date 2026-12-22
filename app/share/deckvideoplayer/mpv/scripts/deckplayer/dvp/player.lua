@@ -15,6 +15,7 @@ local cropdetect = require "dvp.cropdetect"
 local VideoMemory = require "dvp.videomemory"
 local Markers = require "dvp.markers"
 local Looks = require "dvp.looks"
+local Motion = require "dvp.motion"
 
 local M = {}
 M.__index = M
@@ -688,6 +689,7 @@ function M:toggle_refresh()
     local on = not display.refresh_on
     local hz = display:set_matching(on, display.video_fps(),
                                     function() self:render() self:render_info() end)
+    self.ctx.motion:update()
     if not on then
         self.ctx.toast("Refresh-rate matching off")
     elseif hz then
@@ -751,8 +753,9 @@ function M:on_frame_drops(count)
     if self.drop_hint_shown or not self.active then return end
     local now = mp.get_time()
     if now < (self.drops_from or 0) then return end
+    local motion = self.ctx.motion:active()
     local hw = mp.get_property("hwdec-current") or ""
-    if hw == "" or hw == "no" then return end
+    if not motion and (hw == "" or hw == "no") then return end
     -- Faster playback drops frames on purpose (more frames than the screen
     -- shows): start counting again once back at normal speed.
     if mp.get_property_number("speed", 1) > 1 then
@@ -762,6 +765,11 @@ function M:on_frame_drops(count)
     self.drops[#self.drops + 1] = {t = now, count = count}
     if not M.sustained_drops(self.drops, now, DROP_HINT_WINDOW, DROP_HINT_MIN) then return end
     self.drop_hint_shown = true
+    if motion then
+        msg.info(string.format("dropping frames with Motion on (%d so far)", count))
+        self.ctx.toast("Dropping frames? Try Menu → Video → Motion: Off", 6)
+        return
+    end
     msg.info(string.format("dropping frames with hardware decoding (%d so far): suggesting software", count))
     self.ctx.toast("Dropping frames? Try Menu → Video → Decoding: Software", 6)
 end
@@ -873,6 +881,16 @@ function M:set_levels(value)
     end
 end
 
+-- Motion chosen in the Video menu (D108): applied, and remembered for the
+-- movie or season like Picture.
+function M:set_motion(value)
+    self.ctx.motion:set(value)
+    self.ctx.videomemory:set("motion", value)
+    self.drop_hint_shown = false   -- (a new choice, a new hint)
+    self:watch_drops()
+    self:render_info()
+end
+
 function M:video_items()
     local items = {}
     -- Video tracks only when there is a choice (cover art doesn't count).
@@ -929,6 +947,14 @@ function M:video_items()
                     end}
             end
         end
+    end
+    local motion = self.ctx.motion
+    if motion:possible() then
+        items[#items + 1] = {label = "Motion",
+            value = function() return motion:label() end,
+            adjust = function(d) self:set_motion(cycle(Motion.ORDER, motion.choice, d)) end}
+    else
+        items[#items + 1] = {label = "Motion", value = "Up to 30 fps only", disabled = true}
     end
     local display = self.ctx.display
     if display.refresh_possible then
@@ -1188,6 +1214,16 @@ function M:info_lines()
         local tagged = Looks.tagged_levels()
         add("Color range", Looks.LEVEL_LABELS[self.ctx.looks:levels_choice()]
             .. (tagged and (" (the video says " .. tagged .. ")") or ""))
+    end
+    add("Motion", self.ctx.motion:describe())
+    -- What drawing a picture takes the GPU, of the time there is for it.
+    local gpu = Motion.gpu_time(mp.get_property_native("vo-passes"))
+    local rate = mp.get_property_number("estimated-vf-fps") or fps
+    if gpu and rate and rate > 0 then
+        local s = string.format("%.1f ms, peak %.1f of %.1f", gpu.total, gpu.peak,
+                                1000 / (rate * mp.get_property_number("speed", 1)))
+        if gpu.motion > 0 then s = s .. string.format(" · motion %.1f", gpu.motion) end
+        add("GPU time", s)
     end
     local hw = mp.get_property("hwdec-current")
     if hw and hw ~= "" and hw ~= "no" then

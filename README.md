@@ -79,6 +79,9 @@ library artwork).
   compression blocks and banding, remembered per folder or show.
   *Color range* fixes videos whose file says the wrong range (grey
   blacks, dull colours).
+- **Motion** (*Menu → Video*, off by default): pictures drawn in between a
+  24-30 fps video's own, from less stutter to the "soap opera" look.
+  Optional: while it is off, the video is shown exactly as it is.
 - **Download subtitles** from OpenSubtitles.com from the subtitle menu
   (needs your own free API key in `config.ini`: see
   [docs/INSTALL.md](docs/INSTALL.md#online-subtitles-opensubtitles)).
@@ -195,6 +198,7 @@ Our own caveats:
 | [docs/CODE_REFERENCE.md](docs/CODE_REFERENCE.md) | Every source file and module API |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | Dev setup, unit/headless/Flatpak/on-device testing, building, releasing, recipes |
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each release |
+| [docs/MOTION.md](docs/MOTION.md) | How *Motion* draws pictures in between: its shader, pass by pass |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Releases, plans and guiding rules |
 | [AGENTS.md](AGENTS.md) | Quick orientation for AI agents and new contributors |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Licences of bundled components, source availability, trademarks |

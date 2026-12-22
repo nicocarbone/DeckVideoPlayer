@@ -3830,3 +3830,190 @@ choice.
 - **Checked:** headless gamescope and the Flatpak, with a virtual
   controller (`tools/gamepad-trace.py` kinds `speed` and `r3`); the owner
   tried the test build on a Deck.
+
+## D108. Motion: pictures in between, by a shader of our own
+
+2026-12-21, asked for by the owner: less stutter in 24-30 fps video (it
+shows most on an OLED), up to the "soap opera" look, off by default.
+Released in v0.11.0 after four test builds on the owner's Deck. How the
+shader works, pass by pass: [MOTION](MOTION.md).
+
+- **Choices:** *Motion* in the Video menu: Off / Blend / Light / Medium /
+  Full. *Blend* mixes two frames (ghosting instead of stutter, no search).
+  The others follow what moves; the strength is how far the picture in
+  between goes: 40 %, 70 % or all of its way. Remembered per movie or
+  season (`video-settings.json`), default `[display] motion = off`.
+- **Two parts.** An FFmpeg graph (`split`, `setpts`, `interleave`) hands
+  mpv every frame two or three times; `shaders/dvp-motion.glsl` recognizes
+  the repeats and draws all but the last part of the way. The graph changes
+  timestamps only, so hardware frames stay on the GPU. The copies come
+  *early* and the last one at the frame's own time: the sound stays in
+  sync, with no delay to compensate.
+- **How many:** three where the screen's rate is a multiple of three times
+  the video's (24 fps at 72 Hz, 30 at 90), else two. Refresh matching is
+  unchanged: it already picks 48, 50 and 60 Hz.
+- **When not:** videos above 31 fps, interlaced ones shown at a frame per
+  field, or below 8 (the row says so); while the speed leaves no room on
+  the screen (24 fps at 1.5x on 48 Hz: the row says so, and it comes back
+  at normal speed); pictures larger than 4K.
+- **On the scaled picture** (`SCALED`): a 4K file costs what a 720p one
+  does, black bars, subtitles and the interface are never touched, and
+  grain and CRT lines, which run after it, are drawn anew on every picture.
+- **The search** runs once per video frame on copies 320 pixels wide:
+  symmetric block matching from 1/8 size to full, starting also from the
+  last frame's motion and from none. What was needed for clean pictures:
+  - *Texture both frames share lowers a match's cost.* Without it things
+    vanished over plain backgrounds, which match themselves on both sides.
+    Texture in only one of them must not count: it left ghosts.
+  - *More red and blue in the small copies* than brightness has: a blue bar
+    on a grey-blue wall was invisible to the search.
+  - *One brightness gain for the whole frame*, for fades and flashes.
+    Forgiving brightness per block matched black with orange.
+  - *Spreading:* each block also tries the motions 12 and 32 small pixels
+    away. Thin things (window bars) kept a wrong motion without it.
+- **Edges** (after the first test build, whose edges the owner found
+  distracting): where motions around differ, each pixel weighs up to 14 of
+  them, and none, by a small patch at the screen's size plus the search's
+  own block test. One pixel's difference alone gave ragged outlines and
+  holes. Elsewhere one motion is enough, so the cost follows the edges.
+- **Things from nowhere** (after the second test build: torn pieces between
+  a head and the black bar above it, and at other high-contrast edges). A
+  dark place with something bright on both sides, or the other way round,
+  matched the two and showed one that passed through: a piece of light in
+  a dark head. A block, and a pixel at an edge, now pays for a motion whose
+  ends are both already explained by a motion of their own that matches
+  (`spoken()`).
+- **Where nothing found is right** (blocks whose neighbours agree with none
+  of the motions, or that match badly) the picture fades to a plain blend:
+  a soft ghost for a frame instead of torn pieces. The choice between
+  motions is softer too (`SHARP`).
+- **Black bars encoded in the video** are part of the scaled picture. Their
+  still, sharp edge drew the blocks beside it. The shader finds them (64
+  points of every row and column), continues the picture's border over them
+  in the small copies, and takes nothing from beyond the border. The area
+  grows at once and shrinks only after about 2 s, so a dark scene isn't
+  taken for a bar.
+- **Cuts** show the real frame: found by motion vectors in disorder (0.37
+  or more at real cuts, 0.1 or less in motion, 0.17 in heavy grain;
+  limit 0.28) or by the mismatch.
+- **Dropped repeats** don't matter: a frame that was never kept isn't used.
+- **Info panel:** *Motion*, and *GPU time* per picture (average, peak, the
+  time there is, Motion's part), read from mpv only while it is open.
+  Dropped frames with Motion on suggest turning it off.
+
+**Results** (dev PC, RTX 4090; SSIM of rebuilt frames against the real
+ones, 60 frames from ten passages of 60 fps phone video, screen content and
+a test card, 1080p scaled to 720 lines; moving objects: a drawn set):
+
+| | Camera and screen | Objects, plain | Objects, photo |
+|---|---|---|---|
+| Frame repeated | 0.893 | | |
+| Blend | 0.909 | 0.972 | 0.966 |
+| Full, first test build | 0.973 | 0.995 | 0.991 |
+| Full, second test build | 0.977 | 0.996 | 0.993 |
+
+SSIM hardly sees edges, so the second build was tuned on wrong pixels: per
+thousand, those more than 20 of 255 off with a pixel's shift allowed.
+*Figures* are drawn: irregular shapes with something thin beside them, in
+front of moving photos.
+
+| | Camera and screen | Boxes | Figures | Figures, HDR10 (over 12) |
+|---|---|---|---|---|
+| Blend | 22.8 | 29.4 | 51.8 | |
+| Full, first test build | 3.08 | 1.95 | 4.13 | 6.6 |
+| Full, second test build | 2.32 | 1.13 | 2.58 | 4.2 |
+| Full, third test build | 2.58 | 1.37 | 2.64 | 4.6 |
+
+The third build was tuned on a real film in HDR (two copies, one with
+black bars in the picture; 40 passages each), because the drawn scenes
+didn't show what the owner saw. Its measure is *invented edges*: per
+million pixels, those with an edge stronger than any near them in both real
+frames. It gives up a little on the scenes above, where the plain blend is
+farther from the truth than a good guess, for far fewer torn pieces:
+
+| | With bars | 60 lines below the bar | Without bars |
+|---|---|---|---|
+| Second test build | 86 | 138 | 44 |
+| Third test build | 8 | 4 | 8 |
+
+**GPU time.** On the owner's Deck, first test build, a 4K HEVC HDR film at
+24 fps: 9.2 ms per picture, peak 11.3, of the 20.9 there are; Motion 1.5 of
+it, and power use "seems ok". With the second build Motion took
+around 2.6 ms there. The third "seems to work better" (the owner; its
+cost there not noted): on the dev PC
+(RTX 4090, 1280x800) Motion took 0.19, 0.23 and 0.26 ms in the three builds
+(1.0 at 4K).
+
+Tried and dropped: comparing 13 points per block instead of 9 (no better),
+one refinement step less (SSIM -0.002), blending where a block matches
+badly (no effect), a copy of the motion field in an ordinary texture (no
+faster). For the edges: a search on 640 pixels (more errors at first, no
+better with spreading, four times the work), a second round of spreading
+(worse on camera video), taking hidden background from the one frame that
+shows it (no gain: which way to look is ambiguous with two frames),
+preferring motions unlike those around (worse). For the torn pieces: fading
+to the blend by how badly each pixel's choice matches (it speckles), and an
+earlier fade (fewer pieces, but soft pictures where Motion did well).
+
+**Checked in headless gamescope:** 23.976, 24, 25 and 30 fps, uneven frame
+times, 4K, HDR10, portrait, hardware and software decoding, 48, 50, 60, 72
+and 120 Hz; seeking, pausing, stepping, speed, end of file, the next video
+at another rate, `display_resample`; Fit, Fill, Stretch, Crop, with CRT,
+grain and clean-up at once; remembered per folder. Positions of the
+pictures in between were measured on gamescope's output with a moving box
+(16 of 32 pixels; 11 and 22 for three; 7 for Light).
+
+The installed Flatpak was tried the same way with 25 fps SDR and HDR10
+video. A few frames (up to 9) can drop once, when the shader starts.
+
+**Known limits:** repeated patterns (letters in fast text, fences) can
+break up in fast motion; the edge of something moving fast may be torn,
+and very fast or blurred movement (a hand, cloth) shows as a soft ghost;
+the picture starts to change half a frame before the video's own time;
+more battery.
+
+## D109. Nineteenth audit (ISSUES.md Part XIX): Motion
+
+2026-12-21, of the third test build. Each claim was tested before it was
+taken or declined.
+
+- **Blend did nothing** since the second test build (the first one was
+  right): its pass read a texture that is only made when motion is searched,
+  so mpv left the pass out, silently. It is a pass of its own now, and skips
+  the bars and the search. The scores in D108 were of a working one. The
+  playback test only looked at frame rates; positions on gamescope's output
+  are now checked for *Blend* too.
+- **What values the shader gets** (measured with a grey of code 0.42): HDR
+  is PQ-coded always; SDR is linear when mpv scales it and coded when not.
+  The audit took HDR for linear. In truth SDR was the wrong one: the bars'
+  limit of 0.02 meant a dark grey, so a dark border of a scaled SDR scene
+  lost its motion after 2 s. `coded()` undoes BT.1886 at 1000:1, as mpv
+  does it; the shader is told whether the video is HDR (`dvp_motion_hdr`)
+  and sees for itself whether it was scaled. Comparing coded values as they
+  are (they were compressed once more before) also scored a little better.
+- **The picture's area** is the whole picture when less than a third is
+  left (a dot on black). **Another size** (Picture mode, window) starts
+  over: kept frames had the old one.
+- **Uneven frame times:** two frames closer than half a frame came out in
+  the wrong order. Copies are early by a part of the gap there is.
+- **Above 4K** Motion is off, and the row says so.
+- **GPU:** *edges* skips real frames. `discard`, skipping repeated
+  candidates and skipping the middle of the search were tried and gained
+  nothing or lost. Declined: scores kept per small pixel (coarser edges),
+  gathering atomics per group (7 us here, no gain that can be shown).
+- **Known:** on a fixed 120 Hz screen without VRR, 48 pictures a second
+  come 2 and 3 refreshes apart.
+
+| | Camera (scaled) | Boxes | Figures | Film: wrong | Film: invented edges |
+|---|---|---|---|---|---|
+| Third test build | 2.58 | 1.37 | 2.64 | 4.46 / 6.70 | 8 / 8 |
+| Fourth | 2.56 | 1.24 | 2.67 | 4.41 / 6.60 | 7 / 6 |
+
+(Film: with bars / without.) GPU time is the same within the measurement:
+0.27 ms at 1280x800, 1.1 at 4K; *Blend* 0.11.
+
+The fourth build works on the owner's Deck. Found while documenting it for
+the release: *Blend* showed black for a picture more than three times as
+tall as wide, which has no small copy, so its phase stays 0. It now shows
+the video as it is. Also checked: with Motion off, screenshots of an SDR
+and an HDR10 clip are identical to v0.10.8's, bit for bit.

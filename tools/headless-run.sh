@@ -18,6 +18,7 @@
 #   KEEP=1             keep resume data (.dev/headless/data) from the previous run
 #   SURROUND=1         start with headphone_surround = yes
 #   NIGHT=1            start with night_mode = yes
+#   MOTION=full        [display] motion = off|blend|light|medium|full (D108)
 #   TVMIX=1            start with tv_speakers = yes
 #   AWAKE=yes|no       keep_awake setting (default yes)
 #   COOKIES=FILE       [online] cookies_file = FILE (a test cookies file for
@@ -102,6 +103,9 @@ if [ -n "${RATES:-}" ]; then
 fi
 if [ "${SURROUND:-0}" = 1 ]; then
     sed -i "s|^headphone_surround = .*|headphone_surround = yes|" "$CFG/config/config.ini"
+fi
+if [ -n "${MOTION:-}" ]; then
+    sed -i "s|^motion = .*|motion = $MOTION|" "$CFG/config/config.ini"
 fi
 if [ "${NIGHT:-0}" = 1 ]; then
     sed -i "s|^night_mode = .*|night_mode = yes|" "$CFG/config/config.ini"

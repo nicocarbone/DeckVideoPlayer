@@ -36,6 +36,7 @@ local Dlna = require "dvp.dlna"
 local Online = require "dvp.online"
 local Downloads = require "dvp.downloads"
 local Looks = require "dvp.looks"
+local Motion = require "dvp.motion"
 local SubMemory = require "dvp.submemory"
 local VideoMemory = require "dvp.videomemory"
 
@@ -341,6 +342,7 @@ online.downloads = ctx.downloads
 -- Without a data folder these remember only until the app closes.
 local memory_dir = cfg.playback.remember_settings and opts.data_dir or nil
 ctx.looks = Looks.new(memory_dir)
+ctx.motion = Motion.new(cfg.display.motion, display, ctx.looks, Display.video_fps)
 ctx.submemory = SubMemory.new(memory_dir)
 ctx.videomemory = VideoMemory.new(memory_dir)
 hdr.on_choice = function(field, value) ctx.videomemory:set(field, value) end
@@ -404,6 +406,7 @@ end
 -- gamescope's answer to a refresh request: the controls' badge and the
 -- info panel's Display row (also while paused, D104).
 local function refresh_result()
+    ctx.motion:update()
     player:render()
     player:render_info()
 end
@@ -516,6 +519,7 @@ mp.add_hook("on_load", 50, function()
     local video_choices = ctx.videomemory:start(path, item)
     -- (Applied with the looks once the file is loaded, D93.)
     state.video_levels = video_choices and video_choices.levels
+    state.video_motion = video_choices and video_choices.motion
     hdr:use(video_choices)
     player:restore_picture(video_choices)
     state.server_subs = nil
@@ -623,6 +627,7 @@ mp.register_event("file-loaded", function()
     end
     ctx.looks:start(Looks.memory_key(state.current_path, servers:item_for(state.current_path)), state.video_levels)
     local _, switches = display:match(Display.video_fps(), refresh_result)
+    ctx.motion:start(state.video_motion)
     if switches and display:switch_blanks() then open_in_dark() else set_dark(false) end
     keepawake:set_playing(not mp.get_property_native("pause"))
     if state.resumed_at then
@@ -659,6 +664,8 @@ end)
 mp.observe_property("deinterlace-active", "bool", function(_, active)
     if active and state.current_path then
         display:rematch(Display.video_fps(), refresh_result)
+        ctx.motion:update()   -- (a frame per field is smooth already)
+        if menu:is_open() then menu:refresh() end
     end
     player:render_info()   -- its Deinterlacing row (also while paused)
 end)

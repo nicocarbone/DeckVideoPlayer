@@ -3274,5 +3274,78 @@ do
     eq("jellyfin: a library, none", JF.episodes_ref({kind = "items", key = jid}), nil)
 end
 
+-- Motion (D108)
+do
+    local Motion = require "dvp.motion"
+    local Looks = require "dvp.looks"
+    local VM = require "dvp.videomemory"
+    local film = 24000 / 1001
+    eq("motion: film at 48 Hz", Motion.repeats(film, 48), 2)
+    eq("motion: film at 72 Hz", Motion.repeats(film, 72), 3)
+    eq("motion: film at an unmatched 90 Hz", Motion.repeats(film, 90), 2)
+    eq("motion: film on a 60 Hz TV", Motion.repeats(film, 60), 2)
+    eq("motion: film on a 120 Hz TV", Motion.repeats(film, 120), 2)
+    eq("motion: 25 fps at 50 Hz", Motion.repeats(25, 50), 2)
+    eq("motion: 30 fps at 60 Hz", Motion.repeats(30000 / 1001, 60), 2)
+    eq("motion: 30 fps at 90 Hz", Motion.repeats(30, 90), 3)
+    eq("motion: a measured 47.8 Hz", Motion.repeats(film, 47.808), 2)
+    eq("motion: the screen not known yet", Motion.repeats(film, nil), 2)
+    local n, why = Motion.repeats(60, 60)
+    check("motion: 60 fps is smooth already", n == nil and why == "fps")
+    n, why = Motion.repeats(50, 100)
+    check("motion: so is 25i deinterlaced", n == nil and why == "fps")
+    n, why = Motion.repeats(nil, 60)
+    check("motion: unknown frame rate", n == nil and why == "fps")
+    n, why = Motion.repeats(1, 60)
+    check("motion: a slide show", n == nil and why == "fps")
+    n, why = Motion.repeats(film, 48, 1.5)
+    check("motion: no room at 1.5x on 48 Hz", n == nil and why == "speed")
+    n, why = Motion.repeats(film, nil, 1.5)
+    check("motion: nor when the rate isn't known", n == nil and why == "speed")
+    eq("motion: 1.5x on 90 Hz", Motion.repeats(film, 90, 1.5), 2)
+    eq("motion: slower is fine", Motion.repeats(film, 48, 0.5), 2)
+    n, why = Motion.repeats(30, 40)
+    check("motion: the screen is too slow", n == nil and why == "screen")
+    eq("motion: graph for two", Motion.graph(25, 2),
+       "settb=1/90000,split=2[a1][a2];[a1]setpts='PTS-if(isnan(PREV_INPTS),0.020000/TB,"
+       .. "clip((PTS-PREV_INPTS)*0.500000,0,0.020000/TB))'[b1];[b1][a2]interleave=nb_inputs=2")
+    eq("motion: graph for three", Motion.graph(25, 3), "settb=1/90000,split=3[a1][a2][a3];"
+       .. "[a1]setpts='PTS-if(isnan(PREV_INPTS),0.026667/TB,clip((PTS-PREV_INPTS)*0.666667,0,0.026667/TB))'[b1];"
+       .. "[a2]setpts='PTS-if(isnan(PREV_INPTS),0.013333/TB,clip((PTS-PREV_INPTS)*0.333333,0,0.013333/TB))'[b2];"
+       .. "[b1][b2][a3]interleave=nb_inputs=3")
+    check("motion: 4K fits", Motion.fits({w = 3840, h = 2160, ml = 0, mr = 0, mt = 0, mb = 0}))
+    check("motion: 5K doesn't", not Motion.fits({w = 5120, h = 1440}))
+    check("motion: a 4K picture on it does", Motion.fits({w = 5120, h = 1440, ml = 1280, mr = 1280}))
+    check("motion: size not known yet", Motion.fits(nil))
+    for _, c in ipairs(Motion.ORDER) do
+        check("motion: " .. c .. " has a label", Motion.LABELS[c] ~= nil)
+        check("motion: " .. c .. " has a strength", (Motion.STRENGTH[c] ~= nil) == (c ~= "off"))
+        eq("motion: " .. c .. " is remembered", VM.normalize({motion = c}).motion, c)
+    end
+    eq("motion: junk isn't", VM.normalize({motion = "ultra"}), nil)
+    -- In the option lists: the shader before grain and CRT, the filter
+    -- after Clean-up's; gone without a trace when off.
+    local base = {shaders = {"user.glsl"}, opts = {user = "1"}, vf = {{name = "user"}}, deband = "no", iterations = "1"}
+    local m = {strength = "0.7", n = 2, graph = "g"}
+    local on = Looks.option_values({look = "crt", grain = "light", cleanup = "light"}, base, 480, 800, nil, m)
+    eq("motion: shader order", table.concat(on["glsl-shaders"], " "),
+       "user.glsl ~~/shaders/dvp-motion.glsl ~~/shaders/dvp-grain.glsl ~~/shaders/dvp-crt.glsl")
+    eq("motion: strength", on["glsl-shader-opts"].dvp_motion, "0.7")
+    eq("motion: repeats", on["glsl-shader-opts"].dvp_motion_n, "2")
+    eq("motion: SDR", on["glsl-shader-opts"].dvp_motion_hdr, "0")
+    eq("motion: HDR", Looks.option_values({}, base, 480, 800, nil, m, true)["glsl-shader-opts"].dvp_motion_hdr, "1")
+    eq("motion: filter last", on.vf[#on.vf].label, "dvp-motion")
+    eq("motion: its graph", on.vf[#on.vf].params.graph, "g")
+    local again = {shaders = on["glsl-shaders"], opts = on["glsl-shader-opts"], vf = on.vf, deband = "no", iterations = "1"}
+    local off = Looks.option_values({}, again, 480, 800, nil, nil)
+    eq("motion: off leaves the user's own shaders", table.concat(off["glsl-shaders"], " "), "user.glsl")
+    eq("motion: off leaves the user's own filters", #off.vf, 1)
+    eq("motion: off leaves no options", off["glsl-shader-opts"].dvp_motion, nil)
+    local t = Motion.gpu_time({fresh = {{desc = "[1/2] dvp motion: search", avg = 1500000, peak = 2000000},
+                                        {desc = "scaling", avg = 500000, peak = 1000000}}})
+    check("motion: GPU time", t.total == 2 and t.motion == 1.5 and t.peak == 3)
+    eq("motion: no GPU time known", Motion.gpu_time({fresh = {}}), nil)
+end
+
 print(string.format("%d checks, %d failures", count, failures))
 mp.commandv("quit", failures == 0 and "0" or "1")

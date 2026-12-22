@@ -1,12 +1,14 @@
 -- Video menu choices remembered per movie or per season (D73): Picture,
 -- Color range (D93, applied by dvp/looks.lua) and the HDR choices
--- (dvp/hdr.lua). Only what the user chose in the menu.
+-- (dvp/hdr.lua), and Motion (dvp/motion.lua). Only what the user chose in
+-- the menu.
 -- Looks (dvp/looks.lua) and Decoding (resume.json) have their own memory.
 -- Also an online video's Quality, per list (D89).
 
 local Memory = require "dvp.memory"
 local Hdr = require "dvp.hdr"
 local Looks = require "dvp.looks"
+local Motion = require "dvp.motion"
 local config = require "dvp.config"
 
 local M = {}
@@ -39,6 +41,7 @@ function M.normalize(entry)
     end
     out.picture = M.normalize_picture(entry.picture)
     out.levels = Looks.normalize_levels(entry.levels)
+    out.motion = Motion.normalize(entry.motion)
     for _, q in ipairs(config.STREAM_QUALITIES) do
         if entry.quality == q then out.quality = q end
     end

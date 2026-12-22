@@ -56,6 +56,7 @@ local SCHEMA = {
         refresh_match    = {default = "auto", type = "enum", values = {"auto", "off"}},
         refresh_rates    = {default = "auto", type = "string"},
         refresh_prefer   = {default = "low", type = "enum", values = {"low", "high"}},
+        motion           = {default = "off", type = "enum", values = {"off", "blend", "light", "medium", "full"}},
         display_resample = {default = false, type = "bool"},
         gpu_context      = {default = "auto", type = "string"}, -- read by the launcher
         keep_awake       = {default = true, type = "bool"},

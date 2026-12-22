@@ -20,6 +20,7 @@
 local utils = require "mp.utils"
 local msg = require "mp.msg"
 local util = require "dvp.util"
+local Motion = require "dvp.motion"
 
 local M = {}
 M.__index = M
@@ -61,11 +62,13 @@ M.FORMAT_LABEL = "dvp-cleanup-format"
 M.LEVELS = {"auto", "limited", "full"}
 M.LEVEL_LABELS = {auto = "Auto", limited = "Limited", full = "Full"}
 M.LEVELS_LABEL = "dvp-levels"
-local OUR_FILTERS = {[M.FILTER_LABEL] = true, [M.FORMAT_LABEL] = true, [M.LEVELS_LABEL] = true}
-local OUR_SHADERS = {[CRT_SHADER] = true, [GRAIN_SHADER] = true}
+local OUR_FILTERS = {[M.FILTER_LABEL] = true, [M.FORMAT_LABEL] = true, [M.LEVELS_LABEL] = true,
+                     [Motion.FILTER_LABEL] = true}
+local OUR_SHADERS = {[CRT_SHADER] = true, [GRAIN_SHADER] = true, [Motion.SHADER] = true}
 -- Our shaders' options: never carried over from the options a file
 -- started with (ISSUES.md XII 1.2), like our shaders and filters.
-local OUR_OPTS = {dvp_grain = true, dvp_scanlines = true, dvp_src_h = true, dvp_screen_h = true}
+local OUR_OPTS = {dvp_grain = true, dvp_scanlines = true, dvp_src_h = true, dvp_screen_h = true,
+                  dvp_motion = true, dvp_motion_n = true, dvp_motion_hdr = true}
 
 local function is_hdr(gamma) return gamma == "pq" or gamma == "hlg" end
 
@@ -133,8 +136,10 @@ end
 -- {shaders = list, opts = map, vf = list, deband = "yes"/"no",
 -- iterations = string}). `lines`: the video's visible lines (CRT);
 -- `screen_h`: the window's height in pixels (the CRT mask's size);
--- `levels`: a Color range to impose ("limited", "full"), or nil.
-function M.option_values(choice, base, lines, screen_h, levels)
+-- `levels`: a Color range to impose ("limited", "full"), or nil;
+-- `motion`: {strength, n, graph} (dvp/motion.lua), or nil; `hdr`: whether
+-- the video is (for Motion).
+function M.option_values(choice, base, lines, screen_h, levels, motion, hdr)
     choice = choice or {}
     -- (opts marked as a map for mpv: an empty Lua table would be a list.)
     local shaders, opts = {}, setmetatable({}, {type = "MAP"})
@@ -155,6 +160,12 @@ function M.option_values(choice, base, lines, screen_h, levels)
         if not OUR_FILTERS[f.label] then vf[#vf + 1] = f end
     end
     local out = {deband = base.deband, ["deband-iterations"] = base.iterations}
+    -- Motion before both: they are drawn anew on every picture shown.
+    if motion then
+        shaders[#shaders + 1] = Motion.SHADER
+        opts.dvp_motion, opts.dvp_motion_n = motion.strength, tostring(motion.n)
+        opts.dvp_motion_hdr = hdr and "1" or "0"
+    end
     -- Grain first: the CRT draws its lines over the grainy picture, as a
     -- television showed a grainy film.
     if GRAIN[choice.grain] then
@@ -172,6 +183,10 @@ function M.option_values(choice, base, lines, screen_h, levels)
         out.deband, out["deband-iterations"] = "yes", clean.iterations
         vf[#vf + 1] = {name = "format", label = M.FORMAT_LABEL, enabled = true, params = {fmt = "yuv420p"}}
         vf[#vf + 1] = {name = "lavfi", label = M.FILTER_LABEL, enabled = true, params = {graph = clean.graph}}
+    end
+    -- Motion last: the filters before it run once per video frame.
+    if motion then
+        vf[#vf + 1] = {name = "lavfi", label = Motion.FILTER_LABEL, enabled = true, params = {graph = motion.graph}}
     end
     out["glsl-shaders"], out["glsl-shader-opts"], out.vf = shaders, opts, vf
     return out
@@ -257,7 +272,7 @@ function M:start(key, levels)
     local saved = key and self.saved[key] or {}
     self.current = {}
     for _, s in ipairs(M.SETTINGS) do self.current[s] = saved[s] or "off" end
-    self.sdr, self.sd, self.lines = nil, nil, nil
+    self.sdr, self.sd, self.lines, self.motion = nil, nil, nil, nil
     self.base = {
         shaders = mp.get_property_native("glsl-shaders") or {},
         opts = mp.get_property_native("glsl-shader-opts") or {},
@@ -299,7 +314,7 @@ end
 function M:apply()
     if not self.base then return end
     local values = M.option_values(M.effective(self.current, self.sdr, self.sd), self.base, self.lines,
-                                   self.screen_h, self.sdr and self.levels or nil)
+                                   self.screen_h, self.sdr and self.levels or nil, self.motion, self.sdr == false)
     for _, name in ipairs({"deband", "deband-iterations", "vf", "glsl-shaders", "glsl-shader-opts"}) do
         local value = values[name]
         local key = M.serialize(value)
@@ -328,6 +343,13 @@ end
 -- applied now; the caller remembers it.
 function M:set_levels(value)
     self.levels = M.normalize_levels(value)
+    self:apply()
+end
+
+-- Motion (dvp/motion.lua): {strength, n, graph}, or nil for none. Any
+-- video, HDR too.
+function M:set_motion(motion)
+    self.motion = motion
     self:apply()
 end
 

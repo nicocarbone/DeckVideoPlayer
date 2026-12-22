@@ -502,6 +502,11 @@ DECISIONS.md or the README "Known limitations".
     the controls. Resting or sliding a thumb on the right trackpad while
     watching doesn't change it by accident. A back button set to the key
     `]` in Steam's controller layout makes it faster.
+20. Motion (D108): a 24 fps film with slow pans, *Menu → Video → Motion*:
+    each choice in turn; note *GPU time* from *Playback info* for each, at
+    1080p, 4K and 4K HDR, and *Dropped* after some minutes. Look at the
+    edges of what moves, subtitles, cuts, fades; seek, pause, change the
+    speed. Battery drain with Off and Full. Docked at 4K too.
 
 ## 9. Recipes for common changes
 
