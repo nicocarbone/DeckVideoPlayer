@@ -10,8 +10,14 @@ user's side is in [INSTALL](INSTALL.md).
 **Inspiration:** [Why Modern TVs NEED the Soap Opera Effect](https://www.youtube.com/watch?v=SKn0oi7CG_Y)
 by RTINGS Home Theater (2026, 10 minutes): why the same 24 fps film stutters
 more on a modern, fast screen, and the trade-off between stutter and the
-"soap opera" look that the strengths here let you choose. RTINGS has no part
-in this app.
+"soap opera" look. Motion is meant for the stutter it describes: each frame
+held still until the next, worst on an OLED, whose pixels change at once.
+The strengths work as it says they do on TVs: the number of new pictures
+stays the same, and a lower strength places them closer to the video's own
+frames. Differences: TVs usually go up to 120 pictures a second, this goes
+to two or three times the video's rate; and the result was scored on how
+right its pictures are (D108), not with RTINGS' stutter test. RTINGS has no
+part in this app.
 
 - [When it is off](#when-it-is-off)
 - [Overview](#overview)

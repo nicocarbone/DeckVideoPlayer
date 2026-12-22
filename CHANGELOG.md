@@ -10,9 +10,14 @@ Design details behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md).
 ### New
 
 - **Motion: smoother movement, if you want it.** Films and most series
-  have 24 to 30 frames a second, which can look like stutter in slow pans,
-  above all on an OLED screen. *Motion* (Menu → Video, while a video plays)
-  draws new pictures in between the video's own:
+  have 24 to 30 frames a second. Modern screens hold each one still until
+  the next, so slow pans seem to jump, most of all on an OLED like the
+  Steam Deck's. RTINGS explains it well in
+  [Why Modern TVs NEED the Soap Opera Effect](https://www.youtube.com/watch?v=SKn0oi7CG_Y),
+  the inspiration for this feature, which is made to reduce that stutter.
+  *Motion* (Menu → Video, while a video plays) draws new pictures in
+  between the video's own, and you choose how far to go between stutter
+  and the "soap opera" look:
   - *Blend* mixes two frames: softer, with double edges on what moves.
   - *Light*, *Medium* and *Full* follow what moves, from a little less
     stutter to the evenly smooth "soap opera" look.
@@ -32,8 +37,6 @@ Design details behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md).
     ([settings](https://github.com/nicocarbone/DeckVideoPlayer/blob/main/docs/CONFIGURATION.md)).
     How it works is explained
     [here](https://github.com/nicocarbone/DeckVideoPlayer/blob/main/docs/MOTION.md).
-  - Inspired by RTINGS' video
-    [Why Modern TVs NEED the Soap Opera Effect](https://www.youtube.com/watch?v=SKn0oi7CG_Y).
 - *Playback info* (View) shows how long the GPU takes per picture.
 
 ## v0.10.8 (2026-12-14)
