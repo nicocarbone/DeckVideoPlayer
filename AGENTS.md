@@ -371,7 +371,8 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   mpv stays 0.41: 0.42 was tried and
   postponed (D106: a patch needed for game mode, HDR passthrough
   changed); the owner will look at mpv 0.43 in 2027.
-  v0.12.0: the app's own signed Flatpak repository on GitHub Pages,
+  v0.12.0: picture polish (smooth gradients, sharpen, blurred bars).
+  v0.13.0: the app's own signed Flatpak repository on GitHub Pages,
   updated by CI on each tag (D81).
   Flathub and FlatPark not planned.
 - Network code must stay asynchronous (`dvp/http.lua`) and only run on

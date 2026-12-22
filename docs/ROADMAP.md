@@ -179,7 +179,7 @@ with curl or yt-dlp (joined by the bundled `ffmpeg`), 1080p on a Deck and
 2160p elsewhere, HDR and surround kept; an optional cookies file for
 connections where YouTube wants a sign-in (the owner's is one). yt-dlp is
 kept current by a weekly pull request (`scripts/update-yt-dlp.py`); until
-the app's repository (v0.12.0), a fix reaches users as a release they install.
+the app's repository (v0.13.0), a fix reaches users as a release they install.
 Tested in headless gamescope and the Flatpak with `tools/mock-online.py`
 and, for titles, playlists and channels, real YouTube; the owner tried the
 test builds before release. Not measured on a Deck: QuickJS-NG's start-up
@@ -361,10 +361,36 @@ flickers, shadows are lifted). The owner saw no upside worth the work
 D106's list first, comparing gamescope's HDR captures of the same frames
 against the current build; the build notes there still apply.
 
-v0.12.0 (planned): the first version published in the app's own Flatpak
+v0.12.0 (planned, owner, 2026-12-21): **picture polish**. Three choices for
+the Video menu, all off by default:
+
+- **Smooth gradients:** removes the visible steps in dark scenes, skies and
+  fog, which show most on an OLED with streamed or heavily compressed
+  video. mpv's own debanding (`deband`), today only part of *Clean-up* (SD
+  videos); here for any video. To settle: how it goes together with
+  *Clean-up*, which sets the same option, HDR video, and its GPU time on a
+  Deck.
+- **Sharpen** (Light / Medium / Strong): for soft 1080p on a 4K TV, and SD
+  or 720p on a Deck. A small shader that adapts to local contrast (the idea
+  of AMD's CAS), so edges get no halos. To settle: the licence if existing
+  code is used, HDR, its order with Motion, grain and the CRT look, and
+  strengths tuned by eye.
+- **Blurred bars:** fills the black bars around 4:3 or vertical video with
+  a soft blur of the picture. mpv 0.41 has it (`border-background=blur`,
+  `background-blur-radius`). To check: that it works with this app's setup
+  and in HDR, its cost, and that subtitles stay readable. Bars encoded in
+  the video itself are not affected.
+- **Menu:** the Video menu already scrolls when every row is shown, so
+  these go with *Look*, *Grain* and *Clean-up* into a submenu instead of
+  adding rows.
+- **Tests:** unit tests for the option values; screenshots at 1280x800 and
+  4K, SDR and HDR; GPU time for each, alone and with Motion; a test build
+  for the owner's Deck, laptop and Steam Machine.
+
+v0.13.0 (planned): the first version published in the app's own Flatpak
 repository on GitHub Pages (D81), so installs update themselves (moved
-from v0.9.0 by the owner, then planned for v0.10.0 and v0.11.0, released
-without it; v0.11.0 went to mpv 0.42, then postponed, D106):
+from v0.9.0 by the owner, then planned for v0.10.0, v0.11.0 and v0.12.0,
+which went to other features):
 
 - **CI:** on a tag, the build CI already makes goes into an OSTree
   repository, signed with the app's GPG key (private key only in a GitHub
@@ -490,6 +516,26 @@ without it; v0.11.0 went to mpv 0.42, then postponed, D106):
     from decoding, the network or a seek.
   - *Open:* the limits, which need a really slow device to tune (the dev
     PC never drops), and whether to try *High* again with the next video.
+- **More picture and sound choices** (ideas, 2026-12-21; the first three of
+  that list became v0.12.0), all optional and off by default:
+  - *Clear dialogue for stereo and headphones:* *TV speakers* (D75) only
+    helps 5.1 and 7.1 soundtracks. FFmpeg's `dialoguenhance` lifts voices
+    in plain stereo, but it can sound unnatural: a test build to listen to
+    first.
+  - *Headphone crossfeed:* softens extreme left / right stereo, mostly in
+    old films and music (FFmpeg's `crossfeed`). Small and cheap; not
+    together with headphone surround.
+  - *Even volume:* similar loudness from one video to the next, mainly for
+    YouTube (`dynaudnorm` or `loudnorm`). Overlaps with *Night mode* (D46).
+  - *VHS look:* colour bleed, wobble and noise, next to CRT. The least
+    useful.
+  - *AI-style upscaling* (such as ArtCNN or Anime4K): best for anime and
+    1080p on a 4K TV with a strong GPU; little use on a Deck's screen,
+    where 1080p is shrunk. To check first: licences and GPU time.
+  - *Black frame insertion:* not recommended. It cures motion blur and
+    stutter without new pictures, but darkens the picture, can flicker
+    noticeably, and needs exact timing that gamescope and VRR don't
+    guarantee.
 - **Frame pacing with `VK_EXT_present_timing`** (waiting on mpv): SteamOS
   3.10 (Preview, November 2026) supports the Vulkan extension in Game
   Mode. It tells a program when each frame actually reached the screen and
@@ -568,7 +614,7 @@ without it; v0.11.0 went to mpv 0.42, then postponed, D106):
     shim, and it can add AppImages, also the latest arm64 AppImage of a
     GitHub repository. For this app, to check on a device:
     - how to install it: the app isn't on Flathub (D81). A `.flatpak`
-      bundle, the app's repository (v0.12.0) as a remote, or an arm64 AppImage
+      bundle, the app's repository (v0.13.0) as a remote, or an arm64 AppImage
       (a second package format, only if nothing else works);
     - decoding: Android keeps the hardware decoder behind MediaCodec, so
       inside the runtime mpv most likely decodes in software (fine for
