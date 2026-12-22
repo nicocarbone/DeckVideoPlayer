@@ -361,7 +361,7 @@ procedures, including HDR and refresh-rate verification without a Deck.
 
 See [docs/ROADMAP.md](docs/ROADMAP.md): renaming library sources, SMB
 shares without a system mount, next episode from *Continue watching*;
-online videos (lists of YouTube and other links, with downloads, v0.9.0)
+online videos (lists of YouTube and other links, with downloads, v0.9.0),
 picture polish (smooth gradients, sharpening, blurred bars, v0.12.0) and
 automatic updates from the app's own Flatpak repository (v0.13.0). Past releases:
 [CHANGELOG.md](CHANGELOG.md).
