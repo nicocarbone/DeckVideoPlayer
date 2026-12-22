@@ -555,6 +555,21 @@ which went to other features):
   the Flatpak recent enough to pass it through. Can be checked now on a
   Deck: a 23.976 fps film for a few minutes with mpv's stats page (frame
   timing), default against `display_resample = yes`.
+- **gamescope's Wayland colour management** (watch, owner, 2026-12-22):
+  [gamescope PR 2590](https://github.com/ValveSoftware/gamescope/pull/2590),
+  a draft, lets native Wayland programs send HDR. From reading the code
+  (nothing built or run):
+  - *HDR screens and SDR video:* no change expected; the app's HDR goes
+    through gamescope's Vulkan layer.
+  - *HDR video on an SDR screen* (Deck LCD, HDR off): may change. The PR
+    announces HDR even then, Mesa would list HDR10 and the layer passes
+    that on, so mpv would send HDR and gamescope, not mpv, would convert it
+    to SDR. The app would also take the screen for an HDR one
+    (`dvp/hdr.lua` goes by mpv's output).
+  - *If it merges like that:* read gamescope's
+    `GAMESCOPE_HDR_OUTPUT_FEEDBACK` root property and don't ask for HDR on
+    an SDR screen.
+  - *Check again* when it leaves draft or is merged.
 - **Motion sensors in a moving vehicle** (idea, owner, 2026-11-28): use
   the Deck's gyroscope and accelerometer (in its controller) while
   watching in a car or bus. An option, off by default; the sensors read
