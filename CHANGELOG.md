@@ -5,6 +5,32 @@ text of its GitHub release (CI extracts it, see `docs/DEVELOPMENT.md` §7),
 so write it for people installing the app, and add one for every release.
 Design details behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
+## v0.11.1 (2026-12-21)
+
+### New
+
+- **Rendering quality** in the Video menu: *Auto*, *Battery*, *Balanced* or
+  *High*. It applies at once and is remembered for the device. *High* is a
+  little sharper; *Balanced* takes the GPU about half the time, which helps
+  when frames are dropped, above all with *Motion* on. (Before, only
+  `quality` in `config.ini` could change it.)
+
+### Changed
+
+- **Laptops and handhelds** now start with *Balanced*, like the Steam Deck.
+  They used *High*, which is meant for TV boxes: too much for some of them
+  with 4K HDR video and *Motion*, and harder on the battery. The picture may
+  look very slightly softer; choose *High* to have it as before. Steam Decks,
+  Steam Machines and desktops are unchanged.
+- If frames are dropped with *Motion* on, the player suggests *Balanced*
+  first where *High* is used.
+
+### Fixed
+
+- *GPU time* in *Playback info*: the peak is now that of the slowest picture
+  of the last few seconds. It added up the worst times of different
+  pictures, so it could look too high while everything played well.
+
 ## v0.11.0 (2026-12-21)
 
 ### New

@@ -202,6 +202,16 @@ function M.new(cfg, device, notify)
     return self
 end
 
+-- The options below the choices changed (Rendering quality, D110): only
+-- hdr-compute-peak is in both. Only right after they were set: else it
+-- would take this module's own value for theirs.
+function M:rebase()
+    local p = "hdr-compute-peak"
+    self.defaults[p] = mp.get_property(p)
+    self.applied[p] = self.defaults[p]
+    self:apply()
+end
+
 function M:apply()
     local o = M.options(self, self.defaults)
     for _, p in ipairs(M.PROPS) do

@@ -17,7 +17,7 @@ non-trivial.
 | Button → action mapping | `…/dvp/input.lua`; stick and trigger keys come from mpv, patched in `packaging/flatpak/patches/mpv-gamepad-axes.patch` (D97) |
 | Wiring, lifecycle, resume save/restore | `…/main.lua` |
 | Settings schema | `…/dvp/config.lua` + `app/share/deckvideoplayer/config.ini` |
-| HDR / refresh rate / device detection | `…/dvp/display.lua`, `helper/dvp-gamescope-refresh.c` (D31), `app/share/deckvideoplayer/mpv/mpv.conf`, `app/bin/deckvideoplayer` |
+| HDR / refresh rate / device detection / Rendering quality (D110) | `…/dvp/display.lua`, `helper/dvp-gamescope-refresh.c` (D31), `app/share/deckvideoplayer/mpv/mpv.conf`, `app/bin/deckvideoplayer` |
 | Folder listing, sources, sorting | `…/dvp/library.lua` |
 | Plex (sign-in, servers, browse, playback, progress) | `…/dvp/plex.lua`, Plex parts of `…/dvp/browser.lua` and `…/main.lua`, `tools/plex-dev-account.py` |
 | Jellyfin (discovery, Quick Connect, browse, playback, progress) | `…/dvp/jellyfin.lua`, `helper/dvp-discover.c`, Jellyfin parts of `…/dvp/browser.lua`, `tools/jellyfin-dev-account.py` (D55) |
@@ -78,7 +78,7 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   tests: `dev-run.sh` and `headless-run.sh` use `.dev/`;
   `steam_shortcut.py` should be tested against a fake `HOME`.
 
-## Current state (2026-12-21, v0.11.0)
+## Current state (2026-12-21, v0.11.1)
 
 - v0.1.0: local folders + removable media, resume, watched markers,
   refresh-rate matching, HDR passthrough, track menus, Flatpak + SteamOS
@@ -357,6 +357,14 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   headless gamescope and the Flatpak, not with server or online videos;
   the owner tried four test builds on a Deck (GPU time and battery of the
   final one not measured there).
+- v0.11.1 (2026-12-21, D110, D111): *Rendering quality* in the Video menu
+  (Auto / Battery / Balanced / High, applied while playing, kept per device
+  in `device-settings.json`); *Auto* is *Balanced* on any device with a
+  battery (`Display.has_battery()`), not only on a Deck. *GPU time*'s peak
+  is of one picture (mpv's samples), not a sum of each pass's peak.
+  Twentieth audit (ISSUES.md Part XX) reviewed in D111. Checked in headless
+  gamescope and the Flatpak; the owner tried the test builds on a laptop
+  and on a Deck.
 - Planned: see `docs/ROADMAP.md`. Next, in order: rename library sources
   (the UI's first text field), in-app SMB (libsmb2 helper), NFS,
   copies from network shares, next episode from *Continue watching*.

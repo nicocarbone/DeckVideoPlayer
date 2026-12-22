@@ -346,6 +346,12 @@ by a shader of our own (D108, D109, [MOTION](MOTION.md)), and GPU time in
 the info panel. Checked in headless gamescope and the Flatpak; the owner
 tried four test builds on a Deck.
 
+v0.11.1 (released 2026-12-21): *Rendering quality* in the Video menu, and
+*Balanced* by default on devices with a battery (D110), asked for by the
+owner after Motion dropped frames on a laptop. Checked in headless
+gamescope and the Flatpak; the owner tried the test builds on the laptop
+and on a Deck.
+
 **mpv 0.43** (2027): mpv 0.42.0 and libplacebo 7.387 were planned for
 v0.11.0, built and tried on a Deck, and postponed on 2026-12-06 (D106):
 in game mode the player needs a patch to show anything, and HDR on an
@@ -470,6 +476,20 @@ without it; v0.11.0 went to mpv 0.42, then postponed, D106):
     desktop cores), lsfg-vk (CC BY-NC-ND, needs the paid Lossless
     Scaling), RIFE (SVP's table: about an RTX 3070 for 1080p at 48 fps),
     FFmpeg 9.1's `fruc_vulkan` (NVIDIA's optical flow only).
+- **Rendering quality that lowers itself** (planned, owner, 2026-12-21):
+  *Auto* starts with *High* on devices without a battery, and some of those
+  are weak too (mini PCs on a TV). Nothing tells beforehand: an integrated
+  GPU can be weak or strong, and a list of models is always out of date. So
+  go by what happens: if frames keep dropping while *Auto* uses *High*,
+  switch to *Balanced* until the app closes, and say so in a toast. Only
+  when that doesn't help, suggest *Motion: Off* or software decoding (D110
+  suggests, it doesn't switch).
+  - *Never* over a quality chosen in the menu or `config.ini`.
+  - *Only when the GPU is the cause:* its time per picture (`vo-passes`,
+    in the info panel since v0.11.0) near what there is; drops also come
+    from decoding, the network or a seek.
+  - *Open:* the limits, which need a really slow device to tune (the dev
+    PC never drops), and whether to try *High* again with the next video.
 - **Frame pacing with `VK_EXT_present_timing`** (waiting on mpv): SteamOS
   3.10 (Preview, November 2026) supports the Vulkan extension in Game
   Mode. It tells a program when each frame actually reached the screen and

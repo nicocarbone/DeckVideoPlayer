@@ -3341,10 +3341,136 @@ do
     eq("motion: off leaves the user's own shaders", table.concat(off["glsl-shaders"], " "), "user.glsl")
     eq("motion: off leaves the user's own filters", #off.vf, 1)
     eq("motion: off leaves no options", off["glsl-shader-opts"].dvp_motion, nil)
-    local t = Motion.gpu_time({fresh = {{desc = "[1/2] dvp motion: search", avg = 1500000, peak = 2000000},
-                                        {desc = "scaling", avg = 500000, peak = 1000000}}})
-    check("motion: GPU time", t.total == 2 and t.motion == 1.5 and t.peak == 3)
+    local t = Motion.gpu_time({fresh = {{desc = "[1/2] dvp motion: search", avg = 1500000, peak = 2000000,
+                                         samples = {9000000, 2000000, 1000000}},
+                                        {desc = "scaling", avg = 500000, peak = 1000000, samples = {500000, 1000000}}}})
+    check("motion: GPU time", t.total == 2 and t.motion == 1.5)
+    -- (By picture, newest last: 1+1, 2+0.5, and 9 before the second pass
+    -- ran. The passes' own peaks, 9 and 1, are of different pictures.)
+    eq("motion: GPU peak is of one picture", t.peak, 9)
+    eq("motion: GPU peak, not a sum of peaks", Motion.gpu_time({fresh = {
+        {desc = "a", avg = 1, peak = 4000000, samples = {4000000, 1000000}},
+        {desc = "b", avg = 1, peak = 3000000, samples = {1000000, 3000000}}}}).peak, 5)
     eq("motion: no GPU time known", Motion.gpu_time({fresh = {}}), nil)
+end
+
+-- Rendering quality (D110) -------------------------------------------------
+do
+    eq("quality: a Deck", display.resolve_quality("auto", "deck-oled", true), "balanced")
+    eq("quality: a Deck without its battery read", display.resolve_quality("auto", "deck-lcd", false), "balanced")
+    eq("quality: a laptop", display.resolve_quality("auto", "tv", true), "balanced")
+    eq("quality: a desktop or TV box", display.resolve_quality("auto", "tv", false), "high")
+    eq("quality: chosen, on a laptop", display.resolve_quality("high", "tv", true), "high")
+    eq("quality: chosen, on a TV box", display.resolve_quality("battery", "tv", false), "battery")
+
+    local dir = os.tmpname()
+    os.remove(dir)
+    local function supply(name, files)
+        util.mkdir_p(dir .. "/" .. name)
+        for k, v in pairs(files) do util.write_file_atomic(dir .. "/" .. name .. "/" .. k, v .. "\n") end
+    end
+    eq("battery: nothing listed", display.has_battery(dir .. "/none"), false)
+    supply("AC", {type = "Mains", online = "1"})
+    supply("hidpp_battery_0", {type = "Battery", scope = "Device", present = "1"})
+    supply("ups", {type = "UPS"})
+    eq("battery: a charger, a mouse's and a UPS", display.has_battery(dir), false)
+    supply("BAT1", {type = "Battery", present = "0"})
+    eq("battery: an empty slot", display.has_battery(dir), false)
+    supply("BAT0", {type = "Battery", present = "1"})
+    eq("battery: a laptop's", display.has_battery(dir), true)
+
+    -- The app's own profiles, in this mpv: after any switch, the options
+    -- are those of a start with the profile switched to.
+    local conf = util.read_file(root .. "/../../mpv.conf")
+    local profiles = dir .. "/profiles.conf"
+    util.write_file_atomic(profiles, conf:sub(conf:find("\n%[dvp%-quality") + 1))
+    mp.commandv("load-config-file", profiles)
+    local names = display.profile_options(mp.get_property_native("profile-list"))
+    local listed = " " .. table.concat(names, " ") .. " "
+    check("quality: options, those of included profiles too", listed:find(" scale ", 1, true)
+        and listed:find(" dscale ", 1, true) and listed:find(" dither ", 1, true)
+        and listed:find(" hdr-compute-peak ", 1, true) and not listed:find("profile", 1, true))
+    local function state()
+        local t = {}
+        for _, n in ipairs(names) do t[#t + 1] = n .. "=" .. tostring(mp.get_property(n)) end
+        return table.concat(t, " ")
+    end
+    local before, fresh = {}, {}
+    for _, n in ipairs(names) do before[n] = mp.get_property(n) end
+    local function untouched() for n, v in pairs(before) do mp.set_property(n, v) end end
+    local real = {"battery", "balanced", "high"}
+    for _, q in ipairs(real) do
+        untouched()
+        mp.commandv("apply-profile", "dvp-quality-" .. q)
+        fresh[q] = state()
+    end
+    check("quality: the profiles differ", fresh.battery ~= fresh.balanced and fresh.balanced ~= fresh.high)
+    for _, a in ipairs(real) do
+        for _, b in ipairs(real) do
+            untouched()
+            local d = display.new((config.from_text("[display]\ndevice = tv\nquality = " .. a .. "\n")))
+            d:apply_profile()
+            d:set_quality(b)
+            eq("quality: " .. a .. " to " .. b, state(), fresh[b])
+            d:set_quality(a)
+            eq("quality: " .. a .. " to " .. b .. " and back", state(), fresh[a])
+        end
+    end
+    untouched()
+
+    -- HDR's own choice stays on top, over the new profile's value.
+    local h = setmetatable({defaults = {}, applied = {}, enabled = true, gamma = "pq", mapping = "app", peak = 1000,
+                            itm = 0, screen = true}, require "dvp.hdr")
+    mp.set_property("hdr-compute-peak", "no")
+    h:rebase()
+    check("quality: HDR mapping App keeps peak detection", mp.get_property("hdr-compute-peak") == "yes"
+        and h.defaults["hdr-compute-peak"] == "no")
+    untouched()
+
+    -- From Auto to the profile it stands for nothing changes: HDR's own
+    -- value must not become the one it goes back to (XX 1.1).
+    do
+        local Player, HdrM = require "dvp.player", require "dvp.hdr"
+        local dd = display.new((config.from_text("[display]\ndevice = deck-oled\n")))
+        dd:apply_profile()
+        local hh = setmetatable({defaults = {["hdr-compute-peak"] = mp.get_property("hdr-compute-peak")}, applied = {},
+                                 enabled = true, gamma = "pq", mapping = "app", peak = 1000, itm = 0, screen = true}, HdrM)
+        hh:apply()
+        local watched = 0
+        local pl = {ctx = {display = dd, hdr = hh}, drop_hint_shown = true,
+                    watch_drops = function() watched = watched + 1 end, render_info = function() end}
+        Player.set_rendering(pl, "balanced")
+        check("quality: Auto to Balanced on a Deck changes nothing", hh.defaults["hdr-compute-peak"] == "no"
+            and watched == 0 and pl.drop_hint_shown and dd.quality_choice == "balanced")
+        Player.set_rendering(pl, "high")
+        check("quality: High under HDR mapping App", hh.defaults["hdr-compute-peak"] == "auto"
+            and mp.get_property("hdr-compute-peak") == "yes" and watched == 1 and not pl.drop_hint_shown)
+        Player.set_rendering(pl, "auto")
+        hh.mapping = "static"
+        hh:apply()
+        eq("quality: back to Display, the profile's own value", mp.get_property("hdr-compute-peak"), "no")
+        for _, o in ipairs({"target-peak", "libplacebo-opts"}) do mp.set_property(o, o == "target-peak" and "auto" or "") end
+        untouched()
+    end
+
+    -- Kept for the device; not when it is config.ini's own.
+    local cfg = config.from_text("[display]\ndevice = tv\n")
+    local d = display.new(cfg, dir)
+    d.battery = true
+    d.quality = display.resolve_quality("auto", "tv", true)
+    eq("quality label: auto", d:quality_label(), "Auto (Balanced)")
+    d:set_quality("high")
+    eq("quality label: chosen", d:quality_label(), "High")
+    eq("quality: kept", display.new(cfg, dir).quality_choice, "high")
+    d:set_quality("bogus")
+    eq("quality: nonsense ignored", d.quality_choice, "high")
+    d:set_quality("auto")
+    eq("quality: back to config.ini's", display.new((config.from_text("[display]\nquality = battery\n")), dir).quality_choice,
+       "battery")
+    util.write_file_atomic(dir .. "/device-settings.json", '{"quality": "best"}')
+    eq("quality: a bad file", display.new(cfg, dir).quality_choice, "auto")
+    eq("quality: no data folder", display.new(cfg).quality_choice, "auto")
+    untouched()
 end
 
 print(string.format("%d checks, %d failures", count, failures))

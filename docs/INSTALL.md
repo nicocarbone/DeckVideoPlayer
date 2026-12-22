@@ -189,10 +189,16 @@ See the controls table in the [README](../README.md#controls). Notes:
     smooth "soap opera" look. Fast movement can tear at its edges.
 
   It works the GPU harder and uses more battery. *Playback info* (View)
-  shows the GPU time per picture; if frames are dropped, turn it off. At
+  shows the GPU time per picture; if frames are dropped, try *Rendering
+  quality: Balanced* (below) or turn it off. At
   faster playback speeds it pauses by itself when the screen has no room
   for more pictures. Remembered per movie or season. How it works:
   [MOTION](MOTION.md).
+- **Rendering quality** (Video menu): how the picture is scaled and
+  converted to the screen. *High* is a little sharper, *Balanced* takes the
+  GPU about half the time, *Battery* the least. *Auto* is *Balanced* on a
+  Steam Deck and other devices with a battery, *High* on the rest. It
+  applies at once and to every video on this device.
 - **Look, Grain, Clean-up** (Video menu, SDR videos), for old or
   low-quality video. All off by default, and remembered together for
   the folder (or the show, for Plex and Jellyfin episodes).

@@ -4019,3 +4019,72 @@ the release: *Blend* showed black for a picture more than three times as
 tall as wide, which has no small copy, so its phase stays 0. It now shows
 the video as it is. Also checked: with Motion off, screenshots of an SDR
 and an HDR10 clip are identical to v0.10.8's, bit for bit.
+
+## D110. Rendering quality: in the menu, and Balanced on a battery
+
+2026-12-21. The owner's laptop (Ryzen 5 5600U) dropped many frames with
+Motion on *Full*: a 4K HDR film shown in SDR at 1080p took 29 ms per picture
+of the 21 there are, and Motion was only 5 of them. The rest was mpv's own
+rendering with the *high* profile, which `auto` chose for everything that
+isn't a Deck. Motion makes it run twice as often.
+
+Measured on the dev PC (4K HDR10 to SDR, 1920x1080, without Motion's
+passes): *high* 0.55 ms per picture, *balanced* 0.25. Most of the difference
+is the polar scaler (`ewa_lanczossharp`) for the colour planes; tone mapping
+costs little.
+
+- **`auto` is *balanced* on any device with a battery.** Linux says so
+  reliably (`/sys/class/power_supply`, readable in the Flatpak): type
+  `Battery`, not of scope `Device` (controllers, mice), not an empty slot.
+  A gaming laptop could do more; it saves power there, and the menu has
+  *High*. The case type (DMI) was left out: makers fill it in as they like,
+  and a wrong one would lower the quality of a TV box.
+- **Weak devices without a battery** aren't detected: see ROADMAP
+  (*Rendering quality that lowers itself*).
+- **In the Video menu**, against "no settings screens": it is the way out
+  when frames drop, and has to be tried while watching. For the device, not
+  per movie: it depends on the hardware. Kept in `device-settings.json`
+  (`[playback] remember_settings` applies); `config.ini`'s value is the
+  default, and choosing it again forgets the menu's.
+- **Switching while playing.** A profile only sets its own options:
+  *balanced* after *high* kept high's scaler. So the options any of the
+  profiles sets are noted before the first one (the names come from mpv's
+  `profile-list`, so an mpv upgrade can't leave one out), put back, and the
+  new profile applied. HDR's *App* mapping sets `hdr-compute-peak` too and
+  is applied again on top (`Hdr:rebase()`).
+- `deband=no` left the *balanced* profile: it is mpv's default, it overrode
+  a user's `mpv.conf`, and *Clean-up* owns the option during a video.
+- **The hint** for dropped frames with Motion on suggests *Balanced* first
+  where *High* is in use.
+
+**Checked:** unit tests compare every switch between two profiles, and back,
+with a fresh start. In headless gamescope: a battery simulated with a bind
+mount, switching during HDR to SDR, in HDR output and with Motion on (no
+drops), the choice after a restart. Pictures after a switch to *Balanced*
+are identical to a run without a switch; to *High*, within 109 dB, which two
+runs without any switch differ by too. The owner tried the test builds on
+the laptop and on a Deck.
+
+**GPU time's peak** (same test build): the panel added up each pass's own
+peak. On the owner's Steam Machine (4K HDR, Motion on *Full*, 9 ms on
+average) it stayed above the 20.9 ms there are, with no dropped frames.
+Those peaks come from different pictures. mpv also gives every pass's last
+256 times, so they are now added up picture by picture and the slowest sum
+is shown. On the dev PC the old number was 4 to 23 % too high; more where
+delays are irregular.
+
+## D111. Twentieth audit (ISSUES.md Part XX): Rendering quality
+
+2026-12-21, of v0.11.1's second test build.
+
+- **Fixed:** from *Auto* to the quality it stands for (or back) no profile is
+  applied, but HDR's choices were still told that the options below had
+  changed. With HDR mapping *App* they took their own `hdr-compute-peak=yes`
+  for the profile's value, and peak detection stayed on until the app
+  closed. `Display:set_quality()` now says whether the profile changed, and
+  `player:set_rendering()` does the rest only then.
+- **Declined:** a fallback for times without samples (mpv has none), and
+  counting only pictures that every pass has a sample of (missing ones can't
+  make a picture look slower, and it would hide real slow ones).
+- **Not bugs:** spaces in a `profile=` list (mpv refuses them too) and
+  `profile-cond` among the options (it isn't there).

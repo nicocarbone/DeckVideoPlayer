@@ -309,8 +309,9 @@ Steam (game mode) ─ launches ─▶ flatpak run … deckvideoplayer (launcher 
   gamescope follows mpv's frame pacing.
 - **Battery:** VA-API decoding with dmabuf import into Vulkan (no copies),
   `video-sync=audio` without interpolation, the "balanced" rendering profile
-  on the Deck (cheap downscaling, no HDR peak detection). `quality = battery`
-  goes further; Steam Machines default to mpv's `high-quality` profile.
+  on the Deck and other devices with a battery (cheap downscaling, no HDR
+  peak detection). *Battery* goes further; Steam Machines default to mpv's
+  `high-quality` profile. *Rendering quality* in the Video menu changes it.
 - **Why a custom Flatpak:** Flathub's mpv is built without SDL2 gamepad
   support, which the controller input relies on. The manifest builds mpv
   0.41 (LuaJIT, SDL2 gamepad, Vulkan, VA-API), libplacebo and a decode-only

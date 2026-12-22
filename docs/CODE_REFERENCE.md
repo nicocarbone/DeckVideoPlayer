@@ -384,7 +384,15 @@ picture, D45), rounded down to even sizes. `from_screenshot(shot)` reads a `scre
 - `get_root_cardinal(name)`: X11 root property read via LuaJIT FFI
   (`libX11.so.6`), falling back to `xprop`; returns a number, `false`
   (unset, or not a 32-bit CARDINAL) or `nil` (error).
-- Instance (D31): `new(cfg)` resolves device and quality; fields
+- Rendering quality (D110): `QUALITIES` / `QUALITY_LABELS`,
+  `has_battery(dir)` (sysfs; not a controller's battery),
+  `resolve_quality(choice, device, battery)` → the profile, and
+  `profile_options(list)` → the options the profiles set, from mpv's
+  `profile-list` (pure). `set_quality(choice)` puts those back to their
+  values before any profile, applies the new one, keeps the choice in
+  `device-settings.json` and returns whether the profile changed: only then the caller calls `Hdr:rebase()`
+  (`player:set_rendering()` does both). `quality_label()` for the menu.
+- Instance (D31): `new(cfg, data_dir)` resolves device and quality; fields
   `requested_hz`, `actual_hz` (confirmed by gamescope), `original_hz`.
   `apply_profile()` applies `dvp-quality-*` and display-resample (HDR off: `dvp/hdr.lua`).
   `match(fps, on_result)` runs `dvp-gamescope-refresh info`, chooses a rate,

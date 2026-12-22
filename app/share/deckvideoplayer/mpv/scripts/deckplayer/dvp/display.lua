@@ -15,6 +15,7 @@
 
 local util = require "dvp.util"
 local msg = require "mp.msg"
+local utils = require "mp.utils"
 
 local M = {}
 M.__index = M
@@ -130,6 +131,50 @@ function M.detect_device()
     return "tv"
 end
 
+-- Whether the device runs on a battery (laptops, handhelds; D110). `dir`:
+-- for tests. A controller's or a mouse's battery has the scope "Device";
+-- a slot without its battery says present = 0.
+function M.has_battery(dir)
+    dir = dir or "/sys/class/power_supply"
+    for _, name in ipairs(utils.readdir(dir) or {}) do
+        local base = util.join(dir, name) .. "/"
+        if read_sys(base .. "type") == "Battery" and read_sys(base .. "scope") ~= "Device"
+            and read_sys(base .. "present") ~= "0" then return true end
+    end
+    return false
+end
+
+-- Rendering quality (D110): the choices, in the menu's order.
+M.QUALITIES = {"auto", "battery", "balanced", "high"}
+M.QUALITY_LABELS = {auto = "Auto", battery = "Battery", balanced = "Balanced", high = "High"}
+
+-- Pure: the profile a choice means on this device.
+function M.resolve_quality(choice, device, battery)
+    if choice ~= "auto" then return choice end
+    return device == "tv" and not battery and "high" or "balanced"
+end
+
+-- Pure: the options the quality profiles set, those of the profiles they
+-- include too, from mpv's `profile-list`. A sorted list of names.
+function M.profile_options(list)
+    local by_name, seen, names = {}, {}, {}
+    for _, p in ipairs(list or {}) do by_name[p.name] = p end
+    local function walk(name)
+        if seen[name] or not by_name[name] then return end
+        seen[name] = true
+        for _, o in ipairs(by_name[name].options or {}) do
+            if o.key == "profile" then
+                for sub in tostring(o.value):gmatch("[^,]+") do walk(sub) end
+            elseif o.key ~= "profile-desc" then names[o.key] = true end
+        end
+    end
+    for _, q in ipairs(M.QUALITIES) do walk("dvp-quality-" .. q) end
+    local out = {}
+    for name in pairs(names) do out[#out + 1] = name end
+    table.sort(out)
+    return out
+end
+
 function M.in_gamescope()
     return (os.getenv("GAMESCOPE_WAYLAND_DISPLAY") or "") ~= ""   -- (as the launcher and helper)
         or (os.getenv("XDG_CURRENT_DESKTOP") or ""):lower() == "gamescope"
@@ -195,17 +240,22 @@ local function run_helper(args)
     return M.parse_helper_info(r.stdout or "")
 end
 
-function M.new(cfg)
+-- `data_dir`: where the Rendering quality chosen in the menu is kept; nil:
+-- only until the app closes.
+function M.new(cfg, data_dir)
     local self = setmetatable({cfg = cfg}, M)
     local dcfg = cfg.display
     self.device = dcfg.device ~= "auto" and dcfg.device or M.detect_device()
     self.gamescope = M.in_gamescope()
 
-    local quality = dcfg.quality
-    if quality == "auto" then
-        quality = self.device == "tv" and "high" or "balanced"
-    end
-    self.quality = quality
+    -- quality_choice: the menu's, else config.ini's; quality: the profile.
+    self.file = (data_dir and data_dir ~= "") and util.join(data_dir, "device-settings.json") or nil
+    local text = self.file and util.read_file(self.file)
+    local saved = text and utils.parse_json(text)
+    saved = type(saved) == "table" and saved.quality or nil
+    self.quality_choice = M.QUALITY_LABELS[saved] and saved or dcfg.quality
+    self.battery = M.has_battery()
+    self.quality = M.resolve_quality(self.quality_choice, self.device, self.battery)
 
     -- Explicit list from config.ini, else whatever gamescope reports.
     self.config_rates = dcfg.refresh_rates ~= "auto" and M.parse_rates(dcfg.refresh_rates) or nil
@@ -230,12 +280,48 @@ end
 -- Apply mpv options for the chosen quality settings (HDR: dvp/hdr.lua). Called once at
 -- startup, while idle.
 function M:apply_profile()
+    -- As they are without a profile, for set_quality().
+    self.unprofiled = {}
+    for _, name in ipairs(M.profile_options(mp.get_property_native("profile-list"))) do
+        self.unprofiled[name] = mp.get_property(name)
+    end
     mp.commandv("apply-profile", "dvp-quality-" .. self.quality)
     if self.cfg.display.display_resample then
         mp.set_property("video-sync", "display-resample")
     end
-    msg.info(string.format("device=%s quality=%s gamescope=%s refresh-match=%s",
-        self.device, self.quality, tostring(self.gamescope), tostring(self.refresh_possible and self.refresh_on)))
+    msg.info(string.format("device=%s battery=%s quality=%s gamescope=%s refresh-match=%s",
+        self.device, tostring(self.battery), self.quality, tostring(self.gamescope), tostring(self.refresh_possible and self.refresh_on)))
+end
+
+-- Rendering quality chosen in the Video menu: applied now and kept for this
+-- device. What the profile before had set is undone first, so the options
+-- are those of a start with this one. Returns whether the profile changed
+-- (not from Auto to the one it stands for): only then call Hdr:rebase().
+function M:set_quality(choice)
+    if not M.QUALITY_LABELS[choice] then return false end
+    self.quality_choice = choice
+    if self.file then
+        -- config.ini's own choice isn't kept: a later change there counts.
+        local keep = choice ~= self.cfg.display.quality and choice or nil
+        local ok, err = util.write_file_atomic(self.file, utils.format_json({version = 1, quality = keep}))
+        if not ok then msg.warn("rendering quality: could not save: " .. tostring(err)) end
+    end
+    local quality = M.resolve_quality(choice, self.device, self.battery)
+    if quality == self.quality then return false end
+    self.quality = quality
+    for name, value in pairs(self.unprofiled or {}) do
+        if mp.get_property(name) ~= value then mp.set_property(name, value) end
+    end
+    mp.commandv("apply-profile", "dvp-quality-" .. quality)
+    msg.info("rendering quality: " .. quality)
+    return true
+end
+
+-- The Video menu's value: "Auto (Balanced)", "High".
+function M:quality_label()
+    local label = M.QUALITY_LABELS[self.quality_choice]
+    if self.quality_choice ~= "auto" then return label end
+    return label .. " (" .. M.QUALITY_LABELS[self.quality] .. ")"
 end
 
 -- The rate the video's frames are shown at: the container's, doubled while

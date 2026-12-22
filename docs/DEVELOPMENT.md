@@ -507,6 +507,10 @@ DECISIONS.md or the README "Known limitations".
     1080p, 4K and 4K HDR, and *Dropped* after some minutes. Look at the
     edges of what moves, subtitles, cuts, fades; seek, pause, change the
     speed. Battery drain with Off and Full. Docked at 4K too.
+21. Rendering quality (D110): on a laptop, *Menu → Video* says *Auto
+    (Balanced)*; with a 4K HDR film and Motion on *Full*, compare *GPU time*
+    and *Dropped* with *High*. A Deck says *Auto (Balanced)*, a TV box *Auto
+    (High)*. The choice is still there after a restart.
 
 ## 9. Recipes for common changes
 

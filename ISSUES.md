@@ -1,12 +1,84 @@
 # Code Audit: Findings & Optimization Opportunities
 
-**Status review (2026-12-21, after v0.10.8):** every finding in Parts I–XIX was checked
+**Status review (2026-12-21, v0.11.1):** every finding in Parts I–XX was checked
 against the code. Each has a **Status** line: *Solved*, *Partly solved*
 (the rest declined, with the reason), *Not solved (declined)* with the
 reason, *Accepted (by design)*, or *Not a bug* (the finding doesn't match the code). The reasoning for each part is in
 `docs/DECISIONS.md` (Part I: D20–D26, II: D35, III: D39, IV: D40, V: D45,
 VI: D49, VII: D53, VIII: D59, IX: D68, X: D70, XI: D78, XII: D80, XIII: D85,
-XIV: D92, XV: D96, XVI: D98, XVII: D101, XVIII: D104, XIX: D109).
+XIV: D92, XV: D96, XVI: D98, XVII: D101, XVIII: D104, XIX: D109, XX: D111).
+
+---
+
+# Part XX — v0.11.1 Candidate Audit: Rendering Quality & GPU Time Peak (`D110`, 2026-12-21)
+
+All `1498` Lua checks, `30` Python tests, and `25` C gamepad checks in `tests/run.sh` pass. The uncommitted **`v0.11.1`** changes (`D110`: `dvp/display.lua`, `dvp/hdr.lua`, `dvp/motion.lua`, `dvp/player.lua`, `main.lua`, `mpv.conf`, `config.ini`, `tests/run.lua`) were audited for correctness, lifecycle/state bugs, security/hardening, and performance, and verified live under `mpv v0.41.0` (`vo=gpu-next`, Vulkan) in headless gamescope:
+
+* **Safety, persistence & battery checks:** No injection or unsanitized option issues found. `device-settings.json` strictly whitelists `quality` through `Display.QUALITY_LABELS`, writes atomically via `util.write_file_atomic`, and respects `[playback] remember_settings = no` (`memory_dir = nil`). `Display.has_battery()` handles sysfs symlinks (`mp.utils.readdir` verified), missing directories, `scope = "Device"`, and `present = "0"`, and runs once at startup. Removing `deband=no` from `[dvp-quality-balanced]` leaves `deband` untouched across all three quality profiles (verified against `mpv --show-profile=fast` and `high-quality`). No idle timers were added.
+* **Live `vo-passes` alignment check:** Confirmed in `mpv v0.41.0` with Motion Full that `samples[#samples]` equals `last` (newest last) and that summing backwards aligns `phase == 1` vs `phase == 2` pictures cleanly (`0.822 ms` peak vs `1.025 ms` sum-of-peaks on the SD test clip).
+
+Below are the verified bug and edge cases found in the `v0.11.1` candidate.
+
+---
+
+## 1. Bugs & Edge Cases (`dvp/display.lua`, `dvp/hdr.lua`, `dvp/player.lua`, `dvp/motion.lua`)
+
+### 1.1. `dvp/player.lua`, `dvp/display.lua` & `dvp/hdr.lua`: No-op *Rendering quality* switch (`Auto` ↔ same resolved profile) corrupts `hdr.defaults["hdr-compute-peak"]` when *HDR mapping: App* is active
+
+* **Severity:** Medium (Bug)
+* **Location:**
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/display.lua` (`M:set_quality`, lines 299–316)
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/player.lua` (`M:set_rendering`, lines 891–897)
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/hdr.lua` (`M:rebase`, lines 207–212)
+* **Problem:**
+  1. `Display:set_quality(choice)` returns early (`if quality == self.quality then return end`, line 309) when the chosen menu option resolves to the same profile already in effect — e.g. switching `Auto (Balanced)` ↔ `Balanced` on a Steam Deck or laptop, or `Auto (High)` ↔ `High` on a TV/desktop (one left press from `Auto` in the Video menu). Because it returns early, `self.unprofiled` is not restored and the profile is not re-applied; `mp.get_property("hdr-compute-peak")` still holds `"yes"` set by `Hdr:apply()` for *HDR mapping: App*.
+  2. `Player:set_rendering(value)` then unconditionally calls `self.ctx.hdr:rebase()`, which overwrites `self.defaults["hdr-compute-peak"]` with `mp.get_property("hdr-compute-peak")` — capturing `"yes"` instead of the profile's `"no"` (Deck/laptop `Balanced`) or `"auto"` (TV `High`).
+  3. **Reproduced** both in isolated `mpv` (`device = deck-oled`, `Auto (Balanced)` → `Balanced`: `hdr.defaults["hdr-compute-peak"]` flipped `"no"` → `"yes"`, and switching *HDR mapping* back to *Display* left `hdr-compute-peak = yes`) and live in headless gamescope (`HDR=1 DEVICE=tv`, `HDR10 Sample 2160p.mkv`: `Auto (High)` → `High` with *HDR mapping: App* left `hdr-compute-peak = true` after switching back to *Display* instead of restoring `"auto"`). Once corrupted, dynamic HDR peak detection stays forced on for the rest of the session (including subsequent videos and even `Balanced` mode on a Deck/laptop) until the user switches to a different quality profile.
+  4. As a secondary effect, `Player:set_rendering()` also unconditionally resets `self.drop_hint_shown = false` and restarts `self:watch_drops()` even when the active profile did not change.
+* **Suggested Fix:**
+  Have `Display:set_quality(choice)` return `true` when `self.quality` actually changed and `false` otherwise, and gate the follow-up work in `Player:set_rendering(value)`:
+  ```lua
+  function M:set_rendering(value)
+      if self.ctx.display:set_quality(value) then
+          self.ctx.hdr:rebase()
+          self.drop_hint_shown = false
+          self:watch_drops()
+      end
+      self:render_info()
+  end
+  ```
+
+* **Status:** *Solved* as suggested (D111), after reproducing it in the app: `hdr-compute-peak` stayed `true` back on *Display*, and is `auto` again now. Covered by a unit test that goes through `Player.set_rendering()`.
+
+---
+
+### 1.2. `dvp/motion.lua`: `Motion.gpu_time(passes)` returns `peak = 0` when `samples` is missing/empty, and can skew `peak` across intermittent or newly started passes
+
+* **Severity:** Low (Edge Case / Accuracy)
+* **Location:** `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/motion.lua` (`M.gpu_time`, lines 163–179)
+* **Problems:**
+  1. **Missing/empty `samples` fallback:** If `passes.fresh` entries carry `avg` and `peak` without `samples` (or with `samples = {}`), `pictures` remains empty and `t.peak` is returned as `0`, making *Playback info* display `peak 0.0` while `total > 0`.
+  2. **Unequal / intermittent pass histories:** Indexing backwards from `#samples` assumes every pass in `fresh` ran on the same trailing pictures:
+     * After toggling *Motion* or switching *Rendering quality* mid-file, surviving passes keep `256` samples while newly compiled passes start at `count = 1..N`; `pictures[N+1..256]` sums only the surviving subset, so a pre-switch spike in a surviving pass can stay reported as `peak` until it ages out.
+     * Intermittent passes (such as `overlay`, which only runs on frames with subtitles or OSD) retain older samples from earlier frames when no overlay was drawn, pairing them with unrelated recent video frames (small impact in practice since `overlay` is ~0.01–0.1 ms and runs on every frame while *Playback info* is open).
+* **Suggested Fix:**
+  1. When `#pictures == 0`, fall back to summing `(tonumber(p.peak) or 0) / 1e6` (or at least `t.total`).
+  2. Optionally limit the `i` loop to the minimum non-zero `#samples` across `fresh` so `peak` only evaluates complete post-switch pictures.
+
+* **Status:** *Not solved (declined)* (D111). (1) mpv works out `avg` and `peak` from the samples, so a time without samples doesn't exist: none in 1240 passes of the test runs. (2) A pass missing from older pictures makes their sums smaller, never larger, so no slow picture is made up. A slow picture from before the switch did happen, and leaves within 256 pictures (about 5 s with Motion). Measured 1 s after a switch: 2.81 ms, against 2.68 with the suggested limit; the same later. Limiting to the shortest history would hide real slow pictures whenever a pass has just started.
+
+---
+
+### 1.3. `dvp/display.lua`: `M.profile_options(list)` does not trim whitespace in comma-separated `profile` lists or skip `profile-cond` / `profile-restore`
+
+* **Severity:** Low (Hardening)
+* **Location:** `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/display.lua` (`M.profile_options`, lines 159–176)
+* **Problem:**
+  * `tostring(o.value):gmatch("[^,]+")` does not trim spaces around comma-separated profile names: if a user customizes `[dvp-quality-high]` in `~/.config/deckvideoplayer/mpv.conf` with `profile=high-quality, my-extra`, `" my-extra"` misses `by_name[name]` and its options are never restored when switching away.
+  * Line 168 filters only `o.key ~= "profile-desc"`, leaving mpv's other profile metadata keys (`profile-cond`, `profile-restore`) in the returned option list (harmless in `apply_profile()` since `mp.get_property` returns `nil`, but unclean).
+* **Suggested Fix:** Trim sub-profile names (`walk(util.trim(sub))`) and exclude all `profile-*` metadata keys (`not o.key:match("^profile%-")`).
+
+* **Status:** *Not a bug* (D111). mpv doesn't trim either: `profile=fast, extra` gives "Unknown profile ' extra'" and sets nothing from it, so there is nothing to put back. `profile-cond` and `profile-restore` aren't among a profile's `options` in `profile-list`; they are fields beside them.
 
 ---
 

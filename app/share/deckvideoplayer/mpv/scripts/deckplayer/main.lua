@@ -99,7 +99,9 @@ local function apply_playback_options()
     mp.set_property("hwdec", hwdec)
 end
 
-local display = Display.new(cfg)
+-- Without a data folder choices are remembered only until the app closes.
+local memory_dir = cfg.playback.remember_settings and opts.data_dir or nil
+local display = Display.new(cfg, memory_dir)
 display:apply_profile()
 apply_playback_options()
 
@@ -339,8 +341,6 @@ ctx.subtitles = SubDownload.new(ctx, opts.data_dir, opts.opensubtitles_url)
 ctx.downloads = Downloads.new(ctx, opts.data_dir)
 -- A downloaded online video plays from its file, from its list too.
 online.downloads = ctx.downloads
--- Without a data folder these remember only until the app closes.
-local memory_dir = cfg.playback.remember_settings and opts.data_dir or nil
 ctx.looks = Looks.new(memory_dir)
 ctx.motion = Motion.new(cfg.display.motion, display, ctx.looks, Display.video_fps)
 ctx.submemory = SubMemory.new(memory_dir)

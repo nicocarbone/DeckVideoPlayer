@@ -211,11 +211,12 @@ gamescope; with VRR enabled, gamescope follows mpv's frame pacing, so a
   (`video/out/hwdec/dmabuf_interop_pl.c` in mpv). OpenGL is not involved.
 - `video-sync=audio`, `interpolation=no`: mpv presents exactly the video
   frames, with no extra frames rendered.
-- Quality profiles in `mpv.conf`: `dvp-quality-balanced` (Deck default:
-  mpv defaults + hermite downscaling, no HDR peak detection, no debanding),
+- Quality profiles in `mpv.conf`: `dvp-quality-balanced` (the
+  default on a Deck and other devices with a battery, D110: mpv defaults +
+  hermite downscaling, no HDR peak detection),
   `dvp-quality-battery` (bilinear everything, `profile=fast`) and
   `dvp-quality-high` (`profile=high-quality`, the default on TV / Steam
-  Machine).
+  Machine). *Rendering quality* in the Video menu switches them.
 - No Lua timers while the overlay is hidden; layers only re-render on change.
 - Refresh matching prefers the lowest valid multiple (48 Hz instead of 72 Hz
   for films).

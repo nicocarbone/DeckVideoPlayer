@@ -16,6 +16,7 @@ local VideoMemory = require "dvp.videomemory"
 local Markers = require "dvp.markers"
 local Looks = require "dvp.looks"
 local Motion = require "dvp.motion"
+local Display = require "dvp.display"
 
 local M = {}
 M.__index = M
@@ -767,7 +768,11 @@ function M:on_frame_drops(count)
     self.drop_hint_shown = true
     if motion then
         msg.info(string.format("dropping frames with Motion on (%d so far)", count))
-        self.ctx.toast("Dropping frames? Try Menu → Video → Motion: Off", 6)
+        -- What Motion adds also makes everything else run twice as often:
+        -- with High, that is most of it (D110).
+        local lower = self.ctx.display.quality == "high"
+        self.ctx.toast("Dropping frames? Try Menu → Video → "
+            .. (lower and "Rendering quality: Balanced" or "Motion: Off"), 6)
         return
     end
     msg.info(string.format("dropping frames with hardware decoding (%d so far): suggesting software", count))
@@ -881,6 +886,17 @@ function M:set_levels(value)
     end
 end
 
+-- Rendering quality chosen in the Video menu (D110): for this device, not
+-- for the video.
+function M:set_rendering(value)
+    if self.ctx.display:set_quality(value) then
+        self.ctx.hdr:rebase()
+        self.drop_hint_shown = false
+        self:watch_drops()
+    end
+    self:render_info()
+end
+
 -- Motion chosen in the Video menu (D108): applied, and remembered for the
 -- movie or season like Picture.
 function M:set_motion(value)
@@ -972,6 +988,9 @@ function M:video_items()
             return "Hardware"
         end,
         adjust = function() self:toggle_decoding() end}
+    items[#items + 1] = {label = "Rendering quality",
+        value = function() return display:quality_label() end,
+        adjust = function(d) self:set_rendering(cycle(Display.QUALITIES, display.quality_choice, d)) end}
     self:hdr_items(items)
     return items
 end

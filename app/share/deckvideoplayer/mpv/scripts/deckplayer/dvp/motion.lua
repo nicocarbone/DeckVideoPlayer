@@ -156,18 +156,25 @@ function M:describe()
 end
 
 -- Pure: mpv's `vo-passes` summed up: {total, motion, peak} in ms per
--- picture shown, or nil. (The peak adds up every pass's own: no picture
--- takes longer than that.)
+-- picture shown, or nil. The peak is the slowest of the last pictures (256
+-- at most). mpv gives each pass its own peak, but those come from different
+-- pictures: their sum is a picture that never was. So its samples, newest
+-- last, are added up picture by picture.
 function M.gpu_time(passes)
     local fresh = type(passes) == "table" and passes.fresh
     if type(fresh) ~= "table" or #fresh == 0 then return nil end
     local t = {total = 0, motion = 0, peak = 0}
+    local pictures = {}   -- [1]: the newest
     for _, p in ipairs(fresh) do
         local avg = (tonumber(p.avg) or 0) / 1e6
         t.total = t.total + avg
-        t.peak = t.peak + (tonumber(p.peak) or 0) / 1e6
+        local samples = type(p.samples) == "table" and p.samples or {}
+        for i = 1, #samples do
+            pictures[i] = (pictures[i] or 0) + (tonumber(samples[#samples + 1 - i]) or 0) / 1e6
+        end
         if tostring(p.desc):find("dvp motion", 1, true) then t.motion = t.motion + avg end
     end
+    for _, ms in ipairs(pictures) do t.peak = math.max(t.peak, ms) end
     return t
 end
 
