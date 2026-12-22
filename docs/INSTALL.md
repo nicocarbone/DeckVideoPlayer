@@ -136,8 +136,9 @@ See the controls table in the [README](../README.md#controls). Notes:
   is remembered for the movie or season; other videos start with your normal
   setting. **Crop black bars** is for bars that are part of the video file
   (a 4:3 show stored as 16:9, a widescreen film with bars above and below):
-  Fit and Fill treat them as picture. It looks at the current frame, so
-  use it in a bright scene. Fill crops the edges of the picture instead.
+  Fit and Fill treat them as picture. It looks at several moments of the
+  video, which can take a few seconds. Fill crops the edges of the picture
+  instead.
 - **Color range** (Auto / Limited / Full, Video menu, SDR videos) fixes
   a video whose file says the wrong range. If blacks look dark grey and
   colours a little dull, choose *Limited*; if dark areas look crushed and
@@ -200,9 +201,20 @@ See the controls table in the [README](../README.md#controls). Notes:
   Steam Deck and other devices with a battery, *High* on the rest. It
   applies at once and to every video on this device.
   [The three compared](CONFIGURATION.md#rendering-quality-compared).
-- **Look, Grain, Clean-up** (Video menu, SDR videos), for old or
-  low-quality video. All off by default, and remembered together for
-  the folder (or the show, for Plex and Jellyfin episodes).
+- **Effects** (Video menu): changes to the picture, all off by default,
+  remembered together for the folder (or the show, for Plex and Jellyfin
+  episodes). For any video, HDR too:
+  - *Smooth gradients* removes the visible steps in skies, fog and dark
+    scenes of streamed or heavily compressed video.
+  - *Sharpen* (Light / Medium / Strong) brings out detail in soft video,
+    such as SD or 720p, or 1080p on a 4K TV. A video that is sharp already
+    gains little.
+  - *Blurred bars* fills the black bars around the picture with a soft blur
+    of it: 4:3 or vertical videos, widescreen films. For bars that are part
+    of the video itself, it looks for them as you turn it on (a few
+    seconds) and sets *Picture: Crop black bars*.
+
+  For old or low-quality SDR video:
   - *Look: CRT* gives video made for CRT televisions scanlines, a
     phosphor mask and a little glow, at about the same average brightness.
     Three strengths: *CRT, light lines* (close to a home TV showing

@@ -511,6 +511,14 @@ DECISIONS.md or the README "Known limitations".
     (Balanced)*; with a 4K HDR film and Motion on *Full*, compare *GPU time*
     and *Dropped* with *High*. A Deck says *Auto (Balanced)*, a TV box *Auto
     (High)*. The choice is still there after a restart.
+22. Effects (D112), *Menu → Video → Effects*: *Smooth gradients* on a dark
+    or foggy scene of a streamed video; *Sharpen*, each strength, on an SD or
+    720p video and on a good 1080p one (no outlines, no crawling noise);
+    *Blurred bars* with a 4:3 video, a vertical one and a widescreen film
+    with subtitles, in SDR and HDR; with a film whose bars are in the video,
+    turning it on crops them, off undoes it (D117),
+    also streamed, and in a dark scene the crop leaves the sides alone (D115). *GPU time* and *Dropped* with 4K HDR and
+    Motion on *Full*. Docked at 4K too.
 
 ## 9. Recipes for common changes
 

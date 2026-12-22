@@ -1,13 +1,18 @@
--- Looks for old SD video (D69), three settings of the Video menu:
+-- Effects (the Video menu's submenu). For any video (D112):
+--   gradients  smooth gradients: mpv's debanding, against visible steps in
+--              skies, fog and dark scenes
+--   sharpen    sharpening (a shader on the scaled video)
+--   bars       the black bars around the picture filled with a blur of it
+-- and for old SD video (D69):
 --   look     "CRT": scanlines (a shader on the scaled video), with light,
 --            medium or strong lines (D79)
 --   grain    film grain (a shader on the scaled video)
 --   cleanup  compression clean-up: debanding (renderer) plus deblocking
 --            and, when strong, light denoising (FFmpeg filters, CPU)
 -- Remembered together per folder (local files, DLNA folders), per show
--- (Plex / Jellyfin episodes) or per video (other server videos). SDR
--- videos only: the shaders work on SDR light levels, and old SD video is
--- what needs them. Everything is file-local (mpv restores the options at
+-- (Plex / Jellyfin episodes) or per video (other server videos). The last
+-- three are for SDR videos only: their shaders work on SDR light levels,
+-- and old SD video is what needs them. Everything is file-local (mpv restores the options at
 -- the next file), on top of the user's own mpv.conf shaders and filters.
 --
 -- Also the Video menu's Color range (D93): a video whose range is tagged
@@ -25,22 +30,35 @@ local Motion = require "dvp.motion"
 local M = {}
 M.__index = M
 
-M.SETTINGS = {"look", "grain", "cleanup"}
+M.SETTINGS = {"gradients", "sharpen", "bars", "look", "grain", "cleanup"}
+-- SDR videos only.
+M.SDR_ONLY = {look = true, grain = true, cleanup = true}
 M.ORDER = {
+    gradients = {"off", "on"},
+    sharpen = {"off", "light", "medium", "strong"},
+    bars = {"off", "on"},
     look = {"off", "crt_light", "crt", "crt_strong"},
     grain = {"off", "light", "medium", "strong"},
     cleanup = {"off", "light", "strong"},
 }
 M.LABELS = {
+    gradients = {off = "Off", on = "On"},
+    sharpen = {off = "Off", light = "Light", medium = "Medium", strong = "Strong"},
+    bars = {off = "Off", on = "On"},
     -- "crt" (medium) keeps the v0.8.0 name, so remembered choices stay.
     look = {off = "Off", crt_light = "CRT, light lines", crt = "CRT", crt_strong = "CRT, strong lines"},
     grain = {off = "Off", light = "Light", medium = "Medium", strong = "Strong"},
     cleanup = {off = "Off", light = "Light", strong = "Strong"},
 }
-M.TITLES = {look = "Look", grain = "Grain", cleanup = "Clean-up"}
+M.TITLES = {gradients = "Smooth gradients", sharpen = "Sharpen", bars = "Blurred bars", look = "Look", grain = "Grain", cleanup = "Clean-up"}
 
 local CRT_SHADER = "~~/shaders/dvp-crt.glsl"
 local GRAIN_SHADER = "~~/shaders/dvp-grain.glsl"
+local SHARPEN_SHADER = "~~/shaders/dvp-sharpen.glsl"
+-- Sharpening amounts (the shader's dvp_sharpen).
+local SHARPEN = {light = "0.4", medium = "1.0", strong = "2.4"}
+-- Blurred bars: the blur's radius, as a share of the screen's height.
+local BLUR = 0.06
 -- Grain amounts (the shader's dvp_grain).
 local GRAIN = {light = "0.025", medium = "0.045", strong = "0.075"}
 -- Scanline strength of each CRT look (the shader's dvp_scanlines).
@@ -64,10 +82,11 @@ M.LEVEL_LABELS = {auto = "Auto", limited = "Limited", full = "Full"}
 M.LEVELS_LABEL = "dvp-levels"
 local OUR_FILTERS = {[M.FILTER_LABEL] = true, [M.FORMAT_LABEL] = true, [M.LEVELS_LABEL] = true,
                      [Motion.FILTER_LABEL] = true}
-local OUR_SHADERS = {[CRT_SHADER] = true, [GRAIN_SHADER] = true, [Motion.SHADER] = true}
+local OUR_SHADERS = {[CRT_SHADER] = true, [GRAIN_SHADER] = true, [SHARPEN_SHADER] = true, [Motion.SHADER] = true}
 -- Our shaders' options: never carried over from the options a file
 -- started with (ISSUES.md XII 1.2), like our shaders and filters.
 local OUR_OPTS = {dvp_grain = true, dvp_scanlines = true, dvp_src_h = true, dvp_screen_h = true,
+                  dvp_sharpen = true, dvp_linear = true, dvp_hdr = true,
                   dvp_motion = true, dvp_motion_n = true, dvp_motion_hdr = true}
 
 local function is_hdr(gamma) return gamma == "pq" or gamma == "hlg" end
@@ -102,16 +121,19 @@ function M.is_sd(w, h)
     return w ~= nil and h ~= nil and w <= 1024 and h <= 576
 end
 
--- Pure: the choice that applies: all off for HDR, no clean-up for HD.
+-- Pure: the choice that applies: nothing while the video isn't known
+-- (`sdr` nil), no looks for HDR, no clean-up for HD.
 function M.effective(choice, sdr, sd)
-    if not sdr then return {} end
     local out = {}
-    for k, v in pairs(choice or {}) do out[k] = v end
+    if sdr == nil then return out end
+    for k, v in pairs(choice or {}) do
+        if sdr or not M.SDR_ONLY[k] then out[k] = v end
+    end
     if not sd then out.cleanup = nil end
     return out
 end
 
--- Pure: a choice ({look, grain, cleanup}) from a looks.json value: a table
+-- Pure: a choice (a table by M.SETTINGS) from a looks.json value: a table
 -- (v2) or a look name (v1). Unknown values (looks of test builds that
 -- didn't ship) become "off". nil when everything is off.
 function M.normalize(value)
@@ -131,15 +153,27 @@ function M.normalize_levels(v)
     return nil
 end
 
+-- Pure: when mpv's scaling makes SDR video linear light, which is how the
+-- shaders (on SCALED) then get it: "0" never, "1" scaled down, "2" scaled
+-- up too. From its options (booleans) linear-downscaling, linear-upscaling
+-- and sigmoid-upscaling, as mpv 0.41 and libplacebo go by them (D113):
+-- either of the first two allows it, for upscaling only the sigmoid uses it.
+function M.linear_scaling(down, up, sigmoid)
+    if not down and not up then return "0" end
+    return sigmoid and "2" or "1"
+end
+
 -- Pure: the file-local option values for `choice` (a table, missing
 -- settings off), on top of `base` (the options at the start of the file:
 -- {shaders = list, opts = map, vf = list, deband = "yes"/"no",
--- iterations = string}). `lines`: the video's visible lines (CRT);
+-- iterations = string, border, radius}). `lines`: the video's visible lines (CRT);
 -- `screen_h`: the window's height in pixels (the CRT mask's size);
 -- `levels`: a Color range to impose ("limited", "full"), or nil;
 -- `motion`: {strength, n, graph} (dvp/motion.lua), or nil; `hdr`: whether
--- the video is (for Motion).
-function M.option_values(choice, base, lines, screen_h, levels, motion, hdr)
+-- the video is (for Motion and Sharpen); `linear`: when scaled video
+-- reaches the shaders as linear light (M.linear_scaling; nil: always).
+function M.option_values(choice, base, lines, screen_h, levels, motion, hdr, linear)
+    linear = hdr and "0" or linear or "2"
     choice = choice or {}
     -- (opts marked as a map for mpv: an empty Lua table would be a list.)
     local shaders, opts = {}, setmetatable({}, {type = "MAP"})
@@ -159,22 +193,35 @@ function M.option_values(choice, base, lines, screen_h, levels, motion, hdr)
     for _, f in ipairs(base.vf or {}) do
         if not OUR_FILTERS[f.label] then vf[#vf + 1] = f end
     end
-    local out = {deband = base.deband, ["deband-iterations"] = base.iterations}
+    local out = {deband = base.deband, ["deband-iterations"] = base.iterations,
+                 ["border-background"] = base.border, ["background-blur-radius"] = base.radius}
+    if choice.gradients == "on" then out.deband = "yes" end
+    if choice.bars == "on" then
+        out["border-background"] = "blur"
+        out["background-blur-radius"] = tostring(math.floor((screen_h or 800) * BLUR + 0.5))
+    end
     -- Motion before both: they are drawn anew on every picture shown.
     if motion then
         shaders[#shaders + 1] = Motion.SHADER
         opts.dvp_motion, opts.dvp_motion_n = motion.strength, tostring(motion.n)
-        opts.dvp_motion_hdr = hdr and "1" or "0"
+        -- (Its "as coded in the file", which HDR always is.)
+        opts.dvp_motion_hdr = linear == "0" and "1" or "0"
+    end
+    -- Sharpened before grain and lines are drawn over the picture.
+    if SHARPEN[choice.sharpen] then
+        shaders[#shaders + 1] = SHARPEN_SHADER
+        opts.dvp_sharpen = SHARPEN[choice.sharpen]
+        opts.dvp_linear, opts.dvp_hdr = linear, hdr and "1" or "0"
     end
     -- Grain first: the CRT draws its lines over the grainy picture, as a
     -- television showed a grainy film.
     if GRAIN[choice.grain] then
         shaders[#shaders + 1] = GRAIN_SHADER
-        opts.dvp_grain = GRAIN[choice.grain]
+        opts.dvp_grain, opts.dvp_linear = GRAIN[choice.grain], linear
     end
     if SCANLINES[choice.look] then
         shaders[#shaders + 1] = CRT_SHADER
-        opts.dvp_scanlines = SCANLINES[choice.look]
+        opts.dvp_scanlines, opts.dvp_linear = SCANLINES[choice.look], linear
         if lines then opts.dvp_src_h = tostring(math.floor(lines)) end
         if screen_h and screen_h > 0 then opts.dvp_screen_h = tostring(math.floor(screen_h)) end
     end
@@ -208,18 +255,27 @@ function M.serialize(v)
     return "{" .. table.concat(parts, ",") .. "}"
 end
 
--- Pure: the choice's active settings, for the info panel ("CRT",
--- "Grain: light", "Clean-up: strong"); empty when all off.
+-- Pure: the choice's active settings, for the info panel ("Smooth
+-- gradients", "CRT", "Grain: light"); empty when all off.
 function M.describe(choice)
     local parts = {}
     for _, s in ipairs(M.SETTINGS) do
         local v = (choice or {})[s]
         if v and v ~= "off" and M.LABELS[s][v] then
             if s == "look" then parts[#parts + 1] = M.LABELS.look[v]
+            elseif v == "on" then parts[#parts + 1] = M.TITLES[s]
             else parts[#parts + 1] = M.TITLES[s] .. ": " .. M.LABELS[s][v]:lower() end
         end
     end
     return parts
+end
+
+-- Pure: the choice in a few words, for the Video menu: "Off", the only
+-- effect on, or how many are.
+function M.summary(choice)
+    local parts = M.describe(choice)
+    if #parts == 0 then return "Off" end
+    return #parts == 1 and parts[1] or (#parts .. " on")
 end
 
 -- Set `on_change` (a function) to be told when the playing video turns
@@ -279,6 +335,8 @@ function M:start(key, levels)
         vf = mp.get_property_native("vf") or {},
         deband = mp.get_property("deband"),
         iterations = mp.get_property("deband-iterations"),
+        border = mp.get_property("border-background"),
+        radius = mp.get_property("background-blur-radius"),
     }
     -- What mpv has now: only options that differ from it get set.
     self.applied = {}
@@ -299,7 +357,8 @@ function M:video_changed(p)
     if changed and self.on_change then self.on_change() end
 end
 
--- Whether looks can be chosen for the playing video (nil: not known yet).
+-- Whether looks (Look, Grain, Clean-up) and Color range can be chosen for
+-- the playing video (nil: not known yet).
 function M:available()
     return self.sdr
 end
@@ -313,9 +372,13 @@ end
 -- the filters; a changed shader list recompiles shaders).
 function M:apply()
     if not self.base then return end
+    -- (The Battery quality scales without linear light; a mpv.conf may too.)
+    local linear = M.linear_scaling(mp.get_property_bool("linear-downscaling", true),
+                                    mp.get_property_bool("linear-upscaling", false),
+                                    mp.get_property_bool("sigmoid-upscaling", true))
     local values = M.option_values(M.effective(self.current, self.sdr, self.sd), self.base, self.lines,
-                                   self.screen_h, self.sdr and self.levels or nil, self.motion, self.sdr == false)
-    for _, name in ipairs({"deband", "deband-iterations", "vf", "glsl-shaders", "glsl-shader-opts"}) do
+                                   self.screen_h, self.sdr and self.levels or nil, self.motion, self.sdr == false, linear)
+    for _, name in ipairs({"deband", "deband-iterations", "background-blur-radius", "border-background", "vf", "glsl-shaders", "glsl-shader-opts"}) do
         local value = values[name]
         local key = M.serialize(value)
         if value ~= nil and key ~= self.applied[name] then
@@ -365,7 +428,7 @@ function M.tagged_levels()
     return (v == "limited" or v == "full") and v or nil
 end
 
--- The choice on screen (all off for an HDR video, no clean-up for HD).
+-- The choice on screen (no looks for an HDR video, no clean-up for HD).
 function M:shown()
     return M.effective(self.current, self.sdr, self.sd)
 end

@@ -902,18 +902,22 @@ explains it pass by pass: parameters, what it keeps between frames, the
 search, the drawing, every constant, and what to mind when changing it.
 D108 and D109 say why each rule is there.
 
-## `dvp/looks.lua`: looks for old SD video (D69)
+## `dvp/looks.lua`: the Video menu's Effects (D69, D112)
 
-Three settings, `SETTINGS` = look (off / crt_light / crt / crt_strong:
+Six settings, `SETTINGS`. For any video (D112): gradients (off / on: mpv's
+`deband`), sharpen (off / light / medium / strong, the shader's
+`dvp_sharpen`, with `dvp_hdr`), bars (off / on: `border-background=blur`,
+`background-blur-radius` 6 % of the window's height). For SDR video only
+(`SDR_ONLY`, D69): look (off / crt_light / crt / crt_strong:
 scanline strength, the shader's `dvp_scanlines` 0 / 1 / 2, D79; the
 window's height goes to `dvp_screen_h` for the mask, D80), grain (off / light /
 medium / strong), cleanup (off / light / strong), with `ORDER`, `LABELS`,
 `TITLES`. `Looks.new(data_dir)`: choices kept in `looks.json`
-(`{version = 2, looks = {key = {look, grain, cleanup}}}`, only settings
+(`{version = 2, looks = {key = {<setting> = <value>}}}`, only settings
 that aren't "off"; v1 values were a look name). Observes `video-params`
 and `video-crop`. `start(key)` at each file (reads the options before any
 look: `glsl-shaders`, `glsl-shader-opts`, `vf`, `deband`,
-`deband-iterations`; `levels`: the remembered Color range), `set(setting,
+`deband-iterations`, `border-background`, `background-blur-radius`; `levels`: the remembered Color range), `set(setting,
 value)` (Video menu: applies and remembers), Color range (D93):
 `set_levels(value)` (applies; the player remembers it in
 `videomemory`), `levels_choice()` ("auto" / "limited" / "full"),
@@ -926,7 +930,10 @@ changed: a new filter list restarts the filters). Pure (unit-tested):
 "…:folder:<container>", "…:item:<id>", or nil), `source_lines(h, crop)`,
 `is_sd(w, h)` (up to 1024×576), `effective(choice, sdr, sd)`,
 `normalize(value)` (a looks.json value to a choice), `option_values(choice,
-base, lines, screen_h, levels)`, `describe(choice)`, `serialize(value)`.
+base, lines, screen_h, levels, motion, hdr, linear)`, `linear_scaling(down, up, sigmoid)`
+(when scaled SDR reaches the shaders as linear light, their `dvp_linear`:
+"0" never, "1" scaled down, "2" scaled; D113), `describe(choice)`,
+`summary(choice)` (the menu row: "Off", the only one on, "3 on"), `serialize(value)`.
 A Color range is a first `vf` entry, mpv's `format` with `colorlevels`
 (`LEVELS_LABEL`, `dvp-levels`), applied for SDR videos only. Clean-up is two
 `vf` entries: mpv's `format` (`yuv420p`, `FORMAT_LABEL`, so hardware
@@ -934,8 +941,9 @@ frames are copied to memory) and lavfi (`FILTER_LABEL`, `dvp-cleanup`);
 our shaders and filters are never taken from the base options. Field
 `on_change` (set by `main.lua`): called when the video turns out SDR/HDR
 or SD/HD, to refresh the menu and info panel. Shaders in
-`app/share/deckvideoplayer/mpv/shaders/`: `dvp-grain.glsl` (takes
-`dvp_grain`) runs before `dvp-crt.glsl` (takes `dvp_src_h`), both hook
+`app/share/deckvideoplayer/mpv/shaders/`: `dvp-sharpen.glsl`, then
+`dvp-grain.glsl` (takes `dvp_grain`), then `dvp-crt.glsl` (takes
+`dvp_src_h`), after Motion's; all hook
 `SCALED`.
 
 ## `dvp/memory.lua`: choices per movie or season (D72, D73)
@@ -1231,11 +1239,21 @@ Layout constants: `HEADER_H`, `FOOTER_H`, `ROW_H`, `ROW_GAP`, `FS`.
 - Picture mode (D20): `zoom_mode()` derives Fit/Fill/Stretch/Custom from
   `panscan`/`keepaspect`; `set_zoom()` marks `zoom_touched`; `start()`
   restores `zoom_defaults` captured at script start. *Crop black bars*
-  (`crop_bars`, D42): `crop_black_bars()` takes one `screenshot-raw`
-  frame, runs `cropdetect.from_screenshot` and sets the file-local
-  `video-crop` (Fit for the rest); other modes clear it. `crop_bars` is
-  true, `"none"` (nothing found: the row stays on this mode, shown as "No
-  black bars found", so left/right move on, D50) or false.
+  (`crop_bars`, D42): `crop_black_bars()` and, for *Blurred bars*,
+  `blur_changed(on)` (D117; `blur_crop`: the crop is its own, undone when
+  turned off) call `scan_bars("crop"|"blur")`; it
+  starts `dvp/barscan.lua` once for both and keeps its answer in `bars_seen`
+  while the file plays. `bars_found()` adds the frame shown and sets the
+  file-local `video-crop` (Fit for the rest); other modes clear it.
+  `stop_scan()` on another mode, stop or a new file. `crop_bars` is true,
+  `"looking"`, `"none"` (nothing found: the row stays on this mode, shown as
+  "No black bars found", so left/right move on, D50) or false.
+- Black bars (D115): `barscan.start(app_dir, script_dir, done)` runs a second
+  mpv with `mpv/barscan.lua` on the open file or stream (job as JSON on
+  stdin; answer `{frames, dark, w, h}`), `barscan.enough(answer)`. Pure, in
+  `cropdetect.lua`: `dark(pixel, w, h)` (dark lines per side), `common(a, b)`
+  (dark in both), `possible(dark, w, h)` (one frame can't rule bars out),
+  `crop(dark, w, h)` (the rectangle or nil).
 - Lifecycle: `start()` (on start-file), `on_file_loaded()`, `stop_screen()`, `show_overlay()`
   (auto-hides after `overlay_timeout`; stays while paused or while a menu is
   open; while paused the hide timeout isn't re-armed, unpausing does it),

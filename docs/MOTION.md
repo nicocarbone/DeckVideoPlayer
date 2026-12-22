@@ -60,7 +60,7 @@ pictures larger than 3840x2160. The menu's row says why.
        │ repeat n:        show the frame itself, and keep it     │
        └─────────────────────────────┬───────────────────────────┘
                                      ▼
-              grain, CRT look ──► black bars, subtitles, interface
+              sharpen, grain, CRT look ──► black bars, subtitles, interface
 ```
 
 The shader hooks `SCALED`, the picture after mpv has scaled it:

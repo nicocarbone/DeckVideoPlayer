@@ -361,31 +361,11 @@ flickers, shadows are lifted). The owner saw no upside worth the work
 D106's list first, comparing gamescope's HDR captures of the same frames
 against the current build; the build notes there still apply.
 
-v0.12.0 (planned, owner, 2026-12-21): **picture polish**. Three choices for
-the Video menu, all off by default:
-
-- **Smooth gradients:** removes the visible steps in dark scenes, skies and
-  fog, which show most on an OLED with streamed or heavily compressed
-  video. mpv's own debanding (`deband`), today only part of *Clean-up* (SD
-  videos); here for any video. To settle: how it goes together with
-  *Clean-up*, which sets the same option, HDR video, and its GPU time on a
-  Deck.
-- **Sharpen** (Light / Medium / Strong): for soft 1080p on a 4K TV, and SD
-  or 720p on a Deck. A small shader that adapts to local contrast (the idea
-  of AMD's CAS), so edges get no halos. To settle: the licence if existing
-  code is used, HDR, its order with Motion, grain and the CRT look, and
-  strengths tuned by eye.
-- **Blurred bars:** fills the black bars around 4:3 or vertical video with
-  a soft blur of the picture. mpv 0.41 has it (`border-background=blur`,
-  `background-blur-radius`). To check: that it works with this app's setup
-  and in HDR, its cost, and that subtitles stay readable. Bars encoded in
-  the video itself are not affected.
-- **Menu:** the Video menu already scrolls when every row is shown, so
-  these go with *Look*, *Grain* and *Clean-up* into a submenu instead of
-  adding rows.
-- **Tests:** unit tests for the option values; screenshots at 1280x800 and
-  4K, SDR and HDR; GPU time for each, alone and with Motion; a test build
-  for the owner's Deck, laptop and Steam Machine.
+v0.12.0 (done 2026-12-22, D112–D117): **picture polish**. An *Effects*
+submenu in the Video menu with *Smooth gradients*, *Sharpen* and *Blurred
+bars*, all off by default and for SDR and HDR, next to *Look*, *Grain* and
+*Clean-up*. *Blurred bars* also crops bars encoded in the video, and *Crop
+black bars* looks at several moments of it. GPU time not measured on a Deck.
 
 v0.13.0 (planned): the first version published in the app's own Flatpak
 repository on GitHub Pages (D81), so installs update themselves (moved

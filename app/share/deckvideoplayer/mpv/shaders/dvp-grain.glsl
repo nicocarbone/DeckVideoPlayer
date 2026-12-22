@@ -16,9 +16,24 @@
 //!MAXIMUM 0.5
 0.05
 
+//!PARAM dvp_linear
+//!DESC When SDR arrives as linear light: 0 never, 1 scaled down, 2 scaled (set by the app)
+//!TYPE float
+//!MINIMUM 0.0
+//!MAXIMUM 2.0
+2.0
+
 //!HOOK SCALED
 //!BIND HOOKED
 //!DESC Deck Video Player: grain
+
+// Whether the values arrive as linear light: where mpv scales SDR video,
+// by its options. Not shown 1:1, nor HDR: those are as coded in the file.
+bool is_linear() {
+    vec2 scale = HOOKED_size / input_size;
+    if (any(lessThan(scale, vec2(0.9995)))) return dvp_linear > 0.5;
+    return dvp_linear > 1.5 && any(greaterThan(scale, vec2(1.0005)));
+}
 
 float hash(vec2 p) {
     vec3 q = fract(vec3(p.xyx) * 0.1031);
@@ -42,7 +57,8 @@ float grain(vec2 p, vec2 seed) {
 vec4 hook() {
     vec3 c = max(HOOKED_tex(HOOKED_pos).rgb, vec3(0.0));
     // On gamma-encoded values, as the eye sees them.
-    vec3 g = pow(c, vec3(1.0 / 2.2));
+    bool linear = is_linear();
+    vec3 g = linear ? pow(c, vec3(1.0 / 2.2)) : c;
     float lum = dot(g, vec3(0.2126, 0.7152, 0.0722));
     // Up to the Steam Deck's 800 lines (any aspect ratio) a grain is one
     // pixel; larger screens get proportionally larger, interpolated grains.
@@ -55,5 +71,5 @@ vec4 hook() {
                           : 1.5 * grain((gl_FragCoord.xy - 0.5) / cell, seed);
     g += n * dvp_grain * 2.0 * (1.0 - 0.75 * abs(lum * 2.0 - 1.0));
     g = clamp(g, 0.0, 1.0);
-    return vec4(pow(g, vec3(2.2)), 1.0);
+    return vec4(linear ? pow(g, vec3(2.2)) : g, 1.0);
 }

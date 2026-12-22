@@ -12,6 +12,7 @@ local media = require "dvp.media"
 local library = require "dvp.library"
 local Menu = require "dvp.menu"
 local cropdetect = require "dvp.cropdetect"
+local barscan = require "dvp.barscan"
 local VideoMemory = require "dvp.videomemory"
 local Markers = require "dvp.markers"
 local Looks = require "dvp.looks"
@@ -122,7 +123,11 @@ function M:start()
         mp.set_property_bool("keepaspect", self.zoom_defaults.keepaspect)
         self.zoom_touched = false
     end
-    self.crop_bars = false   -- true, "none" (none found) or false; video-crop itself is file-local
+    -- true, "looking", "none" (none found) or false; video-crop itself is
+    -- file-local.
+    self.crop_bars, self.blur_crop = false, false
+    self:stop_scan()
+    self.bars_seen = nil
     self.drop_hint_shown = false
     self:watch_drops()
     self:show_overlay()
@@ -148,6 +153,7 @@ function M:stop_screen()
     self.active = false
     self.overlay_visible = false
     self.info_visible = false
+    self:stop_scan()
     if self.stats_visible then self:toggle_stats() end   -- not over the library
     self:set_markers({})
     self.layer:clear()
@@ -646,35 +652,144 @@ function M:remember_picture(mode)
 end
 
 function M:set_zoom(mode)
+    self.blur_crop = false   -- chosen by hand from here on
     self:apply_zoom(mode)
     if mode == "bars" then
-        -- After "no bars found" the picture is Fit but the row stays on
-        -- this mode, so the next press moves on to Fill (or back to Fit);
-        -- coming back to it tries again.
-        self.crop_bars = self:crop_black_bars() or "none"
-    elseif self.crop_bars then
+        self:crop_black_bars()
+        return   -- remembered once found
+    end
+    if self.crop_bars then
         self.crop_bars = false
+        self:stop_scan("crop")
         mp.set_property("file-local-options/video-crop", "")
     end
     self:remember_picture(mode)
 end
 
 -- Black bars encoded into the video (e.g. a 4:3 show stored as 16:9) are
--- part of the picture for Fit/Fill: find them in the current frame and crop
--- them away, then fit what is left. Runs once, when chosen (D42).
+-- part of the picture for Fit/Fill: find them and crop them away, then fit
+-- what is left. Runs once, when chosen (D42), looking at several moments
+-- of the video (D115). crop_bars is "looking" meanwhile. After "no bars
+-- found" the picture is Fit but the row stays on this mode, so the next
+-- press moves on to Fill (or back to Fit).
 function M:crop_black_bars()
     mp.set_property("file-local-options/video-crop", "")
+    self.crop_bars = "looking"
+    self:scan_bars("crop")
+end
+
+-- Blurred bars was turned on: bars encoded into the video are picture to
+-- mpv and would stay black, so they are looked for and cropped (D117). Only
+-- with Fit: another Picture mode was chosen for a reason. Turned off: the
+-- crop it made goes too.
+function M:blur_changed(on)
+    if on then
+        if self:zoom_mode() == "fit" and (mp.get_property("video-crop") or "") == "" then self:scan_bars("blur") end
+        return
+    end
+    self:stop_scan("blur")
+    if self.blur_crop then self:set_zoom("fit") end
+end
+
+-- How far the frame shown is dark from each side, and its size.
+local function shown_dark()
     local shot = mp.command_native({"screenshot-raw", "video", "bgr0"})
-    local b = cropdetect.from_screenshot(shot)
+    local dark = cropdetect.dark_sides(shot)
+    local w, h = shot and shot.w, shot and shot.h
     shot = nil
     collectgarbage()   -- a 4K frame is 33 MB
+    return dark, w, h
+end
+
+local LOOKING = "Looking for black bars in the video…"
+
+-- Looks for the bars for "crop" or "blur" (one scan serves both), then
+-- calls bars_found(). What was found is kept while the file plays.
+function M:scan_bars(what)
+    if self.bars_seen then return self:bars_found({[what] = true}, self.bars_seen) end
+    if not self.scan then
+        -- No dark edges in the frame shown: nothing to look for (D117).
+        local dark, w, h = shown_dark()
+        if dark and not cropdetect.possible(dark, w, h) then
+            return self:bars_found({[what] = true}, {frames = 1, dark = dark, w = w, h = h})
+        end
+    end
+    self.ctx.toast(LOOKING, barscan.SECONDS + 20)
+    if self.scan then
+        self.scan[what] = true
+        return
+    end
+    self:start_scan({[what] = true})
+end
+
+function M:start_scan(scan)
+    self.scan = scan
+    local began = mp.get_time()
+    scan.handle = barscan.start(self.ctx.app_dir, self.ctx.script_dir, function(answer)
+        if self.scan ~= scan then return end   -- stopped
+        self.scan = nil
+        -- Failed at once (a server that refused, a connection lost): once more.
+        if not barscan.enough(answer) and not scan.again and mp.get_time() - began < 10 then
+            scan.again = true
+            return self:start_scan(scan)
+        end
+        self.ctx.clear_toast(LOOKING)
+        if barscan.enough(answer) then self.bars_seen = answer end
+        self:bars_found(scan, self.bars_seen, answer)
+        if self.video_menu and self.ctx.menu:shows(self.video_menu) then self.ctx.menu:refresh() end
+        self:render()
+        self:render_info()
+    end)
+    if not scan.handle then   -- a live stream
+        self.scan = nil
+        self.ctx.clear_toast(LOOKING)
+        self:bars_found(scan, nil)
+    end
+end
+
+-- `what` ("crop", "blur", nil: both) isn't wanted any more.
+function M:stop_scan(what)
+    local scan = self.scan
+    if not scan then return end
+    if what then scan[what] = nil end
+    if what and (scan.crop or scan.blur) then return end
+    self.scan = nil
+    barscan.stop(scan.handle)
+    self.ctx.clear_toast(LOOKING)
+end
+
+-- `seen`: barscan's answer, nil if it couldn't look or not enough
+-- (`partial`: what it saw then, or nil); then that and the frame shown
+-- decide, for a crop that was asked for; Blurred bars only crops what is
+-- sure, and says that it couldn't look.
+function M:bars_found(wanted, seen, partial)
+    local for_blur = not wanted.crop
+    if for_blur then
+        if self:zoom_mode() ~= "fit" then return end   -- changed meanwhile
+        if not seen then
+            self.ctx.toast("Couldn't check the video for black bars of its own", 4)
+            return
+        end
+        if not cropdetect.crop(seen.dark, seen.w, seen.h) then return end
+    end
+    -- The frame shown counts too: nothing of it is cut.
+    local dark, w, h = shown_dark()
+    local more = seen or partial
+    if more and more.dark and (not dark or (w == more.w and h == more.h)) then
+        dark, w, h = cropdetect.common(dark, more.dark), more.w, more.h
+    end
+    local b = dark and cropdetect.crop(dark, w, h)
     if b then
         mp.set_property("file-local-options/video-crop", string.format("%dx%d+%d+%d", b.w, b.h, b.x, b.y))
-        self.ctx.toast(string.format("Cropped to %dx%d", b.w, b.h))
-        return true
+        self.ctx.toast(for_blur and "Cropped the video's own black bars" or string.format("Cropped to %dx%d", b.w, b.h))
+    elseif for_blur then
+        return   -- not in the scene shown
+    else
+        self.ctx.toast(seen and "No black bars found" or "No black bars found (try again in a brighter scene)")
     end
-    self.ctx.toast("No black bars found (try again in a brighter scene)")
-    return false
+    self.crop_bars = b and true or "none"
+    self.blur_crop = for_blur
+    self:remember_picture("bars")
 end
 
 local function cycle(list, current, dir)
@@ -782,7 +897,7 @@ end
 -- Short state for the main menu's Video row: picture mode and output.
 function M:video_summary()
     local source, output_hdr = media.hdr_state(self.video_track)
-    local pic = self.crop_bars == "none" and ZOOM_LABELS.fit or ZOOM_LABELS[self:zoom_mode()]
+    local pic = (self.crop_bars == "none" or self.crop_bars == "looking") and ZOOM_LABELS.fit or ZOOM_LABELS[self:zoom_mode()]
     local look = self.ctx.looks:shown().look
     if look and look ~= "off" then pic = pic .. " · " .. Looks.LABELS.look[look] end
     if not source then return pic end
@@ -891,6 +1006,7 @@ end
 function M:set_rendering(value)
     if self.ctx.display:set_quality(value) then
         self.ctx.hdr:rebase()
+        self.ctx.looks:apply()   -- (the shaders depend on how mpv scales)
         self.drop_hint_shown = false
         self:watch_drops()
     end
@@ -905,6 +1021,36 @@ function M:set_motion(value)
     self.drop_hint_shown = false   -- (a new choice, a new hint)
     self:watch_drops()
     self:render_info()
+end
+
+-- The Video menu's Effects (dvp/looks.lua): Smooth gradients, Sharpen and
+-- Blurred bars for any video (D112), then what is for old SD video (D69):
+-- Look, Grain, Clean-up; SDR only.
+function M:effects_items()
+    local looks, items = self.ctx.looks, {}
+    for _, setting in ipairs(Looks.SETTINGS) do
+        -- What the video is isn't known yet: main.lua refreshes the menu.
+        if setting == "look" and looks:available() == nil then break end
+        if setting == "look" then items[#items + 1] = {separator = true} end
+        local why
+        if Looks.SDR_ONLY[setting] and looks:available() == false then why = "SDR videos only"
+        elseif setting == "cleanup" and not looks:cleanup_available() then why = "SD videos only" end
+        items[#items + 1] = why and {label = Looks.TITLES[setting], value = why, disabled = true}
+            or {label = Looks.TITLES[setting],
+                value = function() return Looks.LABELS[setting][looks.current[setting] or "off"] end,
+                adjust = function(d)
+                    looks:set(setting, cycle(Looks.ORDER[setting], looks.current[setting] or "off", d))
+                    if setting == "bars" then self:blur_changed(looks.current.bars == "on") end
+                    self:render_info()
+                end}
+    end
+    return items
+end
+
+-- On top of the Video menu: B goes back to it.
+function M:open_effects_menu()
+    self.ctx.menu:open({title = "Effects", style = "side", items = self:effects_items(),
+                        rebuild = function() return self:effects_items() end})
 end
 
 function M:video_items()
@@ -938,6 +1084,7 @@ function M:video_items()
     items[#items + 1] = {label = "Picture",
         value = function()
             if self.crop_bars == "none" then return "No black bars found" end
+            if self.crop_bars == "looking" then return "Looking for black bars…" end
             return ZOOM_LABELS[self:zoom_mode()]
         end,
         adjust = function(d) self:set_zoom(cycle(ZOOM_MODES, self:zoom_mode(), d)) end}
@@ -948,22 +1095,8 @@ function M:video_items()
             value = function() return M.levels_label(looks:levels_choice(), Looks.tagged_levels()) end,
             adjust = function(d) self:set_levels(cycle(Looks.LEVELS, looks:levels_choice(), d)) end}
     end
-    -- Looks for old SD video (D69): Look, Grain, Clean-up; SDR only.
-    if looks:available() == false then
-        items[#items + 1] = {label = "Look, grain, clean-up", value = "SDR videos only", disabled = true}
-    elseif looks:available() then
-        for _, setting in ipairs(Looks.SETTINGS) do
-            if setting == "cleanup" and not looks:cleanup_available() then
-                items[#items + 1] = {label = Looks.TITLES[setting], value = "SD videos only", disabled = true}
-            else
-                items[#items + 1] = {label = Looks.TITLES[setting],
-                    value = function() return Looks.LABELS[setting][looks.current[setting]] end,
-                    adjust = function(d)
-                        looks:set(setting, cycle(Looks.ORDER[setting], looks.current[setting], d))
-                    end}
-            end
-        end
-    end
+    items[#items + 1] = {label = "Effects", value = function() return Looks.summary(looks:shown()) end,
+                         keep_open = true, action = function() self:open_effects_menu() end}
     local motion = self.ctx.motion
     if motion:possible() then
         items[#items + 1] = {label = "Motion",
@@ -1228,7 +1361,7 @@ function M:info_lines()
         add("Deinterlacing", vf_fps and string.format("On · %.3f fps", vf_fps) or "On")
     end
     local look = Looks.describe(self.ctx.looks:shown())
-    if #look > 0 then add("Look", table.concat(look, " · ")) end
+    if #look > 0 then add("Effects", table.concat(look, " · ")) end
     if self.ctx.looks:available() and self.ctx.looks:levels_choice() ~= "auto" then
         local tagged = Looks.tagged_levels()
         add("Color range", Looks.LEVEL_LABELS[self.ctx.looks:levels_choice()]

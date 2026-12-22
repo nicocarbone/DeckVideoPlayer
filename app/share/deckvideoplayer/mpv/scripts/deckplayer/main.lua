@@ -148,7 +148,24 @@ local state = {
 }
 
 local toast_layer = ui.layer(60)
-local toast_timer
+local toast_timer, toast_text, toast_x
+-- In the middle of what is visible: the screen, or what a side menu leaves
+-- of it. Drawn again when a menu opens or closes meanwhile (D116).
+local function draw_toast()
+    local t = ui.theme
+    local W, H = ui.size()
+    local fs = 22
+    local w = ui.text_width(toast_text, fs) + 48
+    local x, y = menu:free_center(W, w), H * 0.17
+    if x == toast_x then return end
+    toast_x = x
+    local a = ui.ass()
+    a:rect(x - w / 2, y - 24, w, 48, {radius = 24, color = t.panel2, opacity = 0.95})
+    a:text(x, y, toast_text, {size = fs, align = 5})
+    toast_layer:set(a:build())
+end
+menu.on_change = function() if toast_timer then draw_toast() end end
+
 -- `seconds`: how long it stays (default 1.8 s). While a video opens in the
 -- dark (D103), the last one waits for the video to show (D104).
 local function toast(text, seconds)
@@ -156,15 +173,8 @@ local function toast(text, seconds)
         state.opening_wait.toast = {text, seconds}
         return
     end
-    local t = ui.theme
-    local W, H = ui.size()
-    local a = ui.ass()
-    local fs = 22
-    local w = ui.text_width(text, fs) + 48
-    local y = H * 0.17
-    a:rect((W - w) / 2, y - 24, w, 48, {radius = 24, color = t.panel2, opacity = 0.95})
-    a:text(W / 2, y, text, {size = fs, align = 5})
-    toast_layer:set(a:build())
+    toast_text, toast_x = text, nil
+    draw_toast()
     if toast_timer then toast_timer:kill() end
     toast_timer = mp.add_timeout(seconds or 1.8, function()
         toast_layer:clear()
@@ -179,6 +189,12 @@ local function dismiss_toast()
     toast_timer = nil
     toast_layer:clear()
     return true
+end
+
+-- Closes the toast `text` if it is the one showing (something it announced
+-- is over).
+local function clear_toast(text)
+    if toast_text == text then dismiss_toast() end
 end
 
 -- After apply_profile(): its option values are the ones restored. When it
@@ -329,7 +345,8 @@ end
 local ctx = {
     cfg = cfg, resume = resume, menu = menu, display = display,
     play = play, stop = stop_playback, quit = quit, quit_dialog = quit_dialog,
-    help = help, toast = toast, dismiss_toast = dismiss_toast, surround = surround, night = night, tvmix = tvmix,
+    help = help, toast = toast, dismiss_toast = dismiss_toast, clear_toast = clear_toast,
+    script_dir = script_dir, surround = surround, night = night, tvmix = tvmix,
     keepawake = keepawake,
     hdr = hdr,
     app_dir = app_dir, data_dir = opts.data_dir, plex = plex, jellyfin = jellyfin, dlna = dlna, servers = servers,

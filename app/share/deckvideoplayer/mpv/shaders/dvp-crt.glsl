@@ -36,12 +36,31 @@
 //!MAXIMUM 2.0
 1.0
 
+//!PARAM dvp_linear
+//!DESC When SDR arrives as linear light: 0 never, 1 scaled down, 2 scaled (set by the app)
+//!TYPE float
+//!MINIMUM 0.0
+//!MAXIMUM 2.0
+2.0
+
 //!HOOK SCALED
 //!BIND HOOKED
 //!DESC Deck Video Player: CRT
 
+// Whether the values arrive as linear light: where mpv scales SDR video,
+// by its options. Not shown 1:1, nor HDR: those are as coded in the file.
+bool is_linear() {
+    vec2 scale = HOOKED_size / input_size;
+    if (any(lessThan(scale, vec2(0.9995)))) return dvp_linear > 0.5;
+    return dvp_linear > 1.5 && any(greaterThan(scale, vec2(1.0005)));
+}
+
+bool linear;
+
+// Beams and glow add up as light.
 vec3 fetch(vec2 pos) {
-    return max(HOOKED_tex(pos).rgb, vec3(0.0));
+    vec3 c = max(HOOKED_tex(pos).rgb, vec3(0.0));
+    return linear ? c : pow(c, vec3(2.4));
 }
 
 // The scanline's colour at x, softened over about a source pixel, as a
@@ -74,6 +93,7 @@ vec3 beam_mean(vec3 s, vec3 w, float n) {
 }
 
 vec4 hook() {
+    linear = is_linear();
     float h = HOOKED_size.y;
     // The video's lines on screen: the height of the source area shown
     // (input_size, after Fill's crop or Crop black bars), so each scanline
@@ -142,5 +162,6 @@ vec4 hook() {
 
     // Clipped to SDR white here, as an SDR screen would clip it, so the
     // output stays SDR on any screen (e.g. with SDR to HDR).
-    return vec4(clamp(col, 0.0, 1.0), 1.0);
+    col = clamp(col, 0.0, 1.0);
+    return vec4(linear ? col : pow(col, vec3(1.0 / 2.4)), 1.0);
 }

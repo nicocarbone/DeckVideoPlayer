@@ -29,6 +29,8 @@ non-trivial.
 | TV speaker mix (5.1/7.1 to stereo, clearer dialogue) | `…/dvp/tvmix.lua` (D75), rows in `player:audio_items()` |
 | Motion (pictures in between, D108) | `…/dvp/motion.lua` (choices, when, the filter), `app/share/deckvideoplayer/mpv/shaders/dvp-motion.glsl` (the search and drawing; explained in `docs/MOTION.md`, keep both in step), set through `…/dvp/looks.lua` |
 | About panel, version, build info | `…/dvp/about.lua`, `…/dvp/version.lua`, `scripts/build-info.sh` |
+| Effects (Smooth gradients, Sharpen, Blurred bars, Look, Grain, Clean-up; D69, D112) | `…/dvp/looks.lua`, `app/share/deckvideoplayer/mpv/shaders/` |
+| Black bars in the video (Crop black bars, Blurred bars; D115) | `…/dvp/cropdetect.lua`, `…/dvp/barscan.lua`, `app/share/deckvideoplayer/mpv/barscan.lua` (runs in a second mpv) |
 | HDR choices (Video menu) | `…/dvp/hdr.lua` (D52), rows in `player:hdr_items()` |
 | Video info panel (library) | `…/dvp/videoinfo.lua` (ffprobe / Plex / Jellyfin metadata, D50) |
 | Downloads for offline playback, deleting local videos | `…/dvp/downloads.lua` (queue, curl transfers, Downloads menu), `download_info` in `…/dvp/plex.lua` / `…/dvp/jellyfin.lua`, `delete_refusal` / `delete_video` in `…/dvp/library.lua` (D60) |
@@ -78,7 +80,7 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   tests: `dev-run.sh` and `headless-run.sh` use `.dev/`;
   `steam_shortcut.py` should be tested against a fake `HOME`.
 
-## Current state (2026-12-21, v0.11.1)
+## Current state (2026-12-22, v0.12.0)
 
 - v0.1.0: local folders + removable media, resume, watched markers,
   refresh-rate matching, HDR passthrough, track menus, Flatpak + SteamOS
@@ -365,13 +367,24 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   Twentieth audit (ISSUES.md Part XX) reviewed in D111. Checked in headless
   gamescope and the Flatpak; the owner tried the test builds on a laptop
   and on a Deck.
+- v0.12.0 (2026-12-22, D112–D117): *Effects* in the Video menu
+  (`dvp/looks.lua`): *Smooth gradients* (`deband`), *Sharpen*
+  (`shaders/dvp-sharpen.glsl`) and *Blurred bars* (`border-background=blur`)
+  for SDR and HDR, off by default; *Look*, *Grain* and *Clean-up* moved
+  there. The shaders are told when SDR arrives as linear light
+  (`Looks.linear_scaling`), which fixed Grain and CRT with *Battery*. Black
+  bars in the video are looked for at several moments by a second mpv
+  (`dvp/barscan.lua`, `mpv/barscan.lua`; address and headers on stdin), for
+  *Crop black bars* and *Blurred bars*, which crops them itself. Twenty-first
+  audit (ISSUES.md Part XXI) reviewed in D113. Checked in headless gamescope
+  and the Flatpak, streamed from the test servers and YouTube too; the owner
+  tried six test builds (GPU time and battery not measured on a Deck).
 - Planned: see `docs/ROADMAP.md`. Next, in order: rename library sources
   (the UI's first text field), in-app SMB (libsmb2 helper), NFS,
   copies from network shares, next episode from *Continue watching*.
   mpv stays 0.41: 0.42 was tried and
   postponed (D106: a patch needed for game mode, HDR passthrough
   changed); the owner will look at mpv 0.43 in 2027.
-  v0.12.0: picture polish (smooth gradients, sharpen, blurred bars).
   v0.13.0: the app's own signed Flatpak repository on GitHub Pages,
   updated by CI on each tag (D81).
   Flathub and FlatPark not planned.

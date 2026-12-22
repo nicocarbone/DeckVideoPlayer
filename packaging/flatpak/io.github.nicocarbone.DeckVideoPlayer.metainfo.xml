@@ -60,6 +60,11 @@
   <url type="donation">https://ko-fi.com/nicocarbone</url>
   <releases>
     <!-- Set the date when tagging the release (docs/DEVELOPMENT.md §7). -->
+    <release version="0.12.0" date="2026-12-22">
+      <description>
+        <p>Effects in the Video menu: smooth gradients, sharpening and blurred bars for any video, next to the looks for old video. All off by default.</p>
+      </description>
+    </release>
     <release version="0.11.1" date="2026-12-21">
       <description>
         <p>Rendering quality in the Video menu, and the lighter Balanced quality by default on laptops and other devices with a battery.</p>

@@ -798,9 +798,9 @@ local function frame(px, py, pw, ph, value)
     end
 end
 local function box(b) return b and string.format("%dx%d+%d+%d", b.w, b.h, b.x, b.y) end
-eq("pillarbox 4:3 in 16:9", box(cropdetect.bounds(frame(240, 0, 1440, 1080, 200), 1920, 1080)), "1440x1080+240+0")
-eq("letterbox 2.39 in 16:9", box(cropdetect.bounds(frame(0, 138, 1920, 804, 200), 1920, 1080)), "1920x804+0+138")
-eq("odd bar rounded down", box(cropdetect.bounds(frame(0, 141, 1920, 798, 200), 1920, 1080)), "1920x800+0+140")
+eq("pillarbox 4:3 in 16:9", box(cropdetect.bounds(frame(240, 0, 1440, 1080, 200), 1920, 1080)), "1436x1080+242+0")
+eq("letterbox 2.39 in 16:9", box(cropdetect.bounds(frame(0, 138, 1920, 804, 200), 1920, 1080)), "1920x800+0+140")
+eq("odd bar rounded up", box(cropdetect.bounds(frame(0, 141, 1920, 798, 200), 1920, 1080)), "1920x792+0+144")
 eq("no bars", cropdetect.bounds(frame(0, 0, 1920, 1080, 200), 1920, 1080), nil)
 eq("thin edge ignored", cropdetect.bounds(frame(4, 0, 1912, 1080, 200), 1920, 1080), nil)
 eq("dark frame", cropdetect.bounds(frame(0, 0, 1920, 1080, 20), 1920, 1080), nil)
@@ -808,16 +808,16 @@ eq("small bright spot", cropdetect.bounds(frame(900, 500, 100, 60, 200), 1920, 1
 eq("dark sky at the top only", cropdetect.bounds(frame(0, 260, 1920, 820, 200), 1920, 1080), nil)
 -- letterboxed film whose left side is in shadow: only the bars go
 eq("letterbox with dark left side", box(cropdetect.bounds(frame(360, 138, 1560, 804, 200), 1920, 1080)),
-    "1920x804+0+138")
+    "1920x800+0+140")
 eq("uneven bars use the thinner", box(cropdetect.bounds(frame(0, 136, 1920, 806, 200), 1920, 1080)),
-    "1920x808+0+136")
+    "1920x804+0+138")
 local raw = {}
 for y = 0, 9 do for x = 0, 15 do
     raw[#raw + 1] = (x >= 2 and x < 14) and "\200\200\200\0" or "\0\0\0\0"
 end end
 cropdetect.SAMPLES = 16
 eq("from screenshot", box(cropdetect.from_screenshot({w = 16, h = 10, stride = 64, data = table.concat(raw)})),
-    "12x10+2+0")
+    "8x10+4+0")
 cropdetect.SAMPLES = 64
 
 -- menu ------------------------------------------------------------------------
@@ -1829,6 +1829,57 @@ do
     check("HDR: all off", next(Looks.effective({look = "crt", cleanup = "light"}, false, true)) == nil)
     eq("SD SDR: all kept", Looks.effective({cleanup = "light"}, true, true).cleanup, "light")
     eq("serialize: key order", Looks.serialize({b = "1", a = {x = 2, y = "z"}}), "{a={x=2,y=z},b=1}")
+    -- Smooth gradients, Sharpen, Blurred bars (D112)
+    local full = {shaders = {"~/mine.glsl"}, opts = {mine = "1", dvp_sharpen = "9", dvp_linear = "1", dvp_hdr = "1"}, vf = {},
+                  deband = "no", iterations = "1", border = "color", radius = "16.000000"}
+    v = Looks.option_values({}, full, 480, 800)
+    check("effects off: as they were", v.deband == "no" and v["border-background"] == "color"
+        and v["background-blur-radius"] == "16.000000" and v["glsl-shader-opts"].dvp_sharpen == nil
+        and v["glsl-shader-opts"].dvp_linear == nil and v["glsl-shader-opts"].dvp_hdr == nil and #v["glsl-shaders"] == 1)
+    v = Looks.option_values({gradients = "on"}, full, 480, 800)
+    check("gradients: deband only", v.deband == "yes" and v["deband-iterations"] == "1" and #v.vf == 0
+        and v["border-background"] == "color")
+    v = Looks.option_values({gradients = "on", cleanup = "strong"}, full, 480, 800)
+    check("gradients with clean-up: clean-up's passes", v.deband == "yes" and v["deband-iterations"] == "2")
+    v = Looks.option_values({bars = "on"}, full, 480, 800)
+    check("bars: blur by the screen's height", v["border-background"] == "blur" and v["background-blur-radius"] == "48")
+    eq("bars: at 4K", Looks.option_values({bars = "on"}, full, 480, 2160)["background-blur-radius"], "130")
+    eq("bars: screen not known", Looks.option_values({bars = "on"}, full, 480)["background-blur-radius"], "48")
+    v = Looks.option_values({sharpen = "light", grain = "light", look = "crt"}, full, 480, 800, nil,
+                            {strength = "1", n = 2, graph = "x"}, false)
+    check("order: user's, motion, sharpen, grain, crt", table.concat(v["glsl-shaders"], " ") ==
+        "~/mine.glsl ~~/shaders/dvp-motion.glsl ~~/shaders/dvp-sharpen.glsl ~~/shaders/dvp-grain.glsl ~~/shaders/dvp-crt.glsl")
+    -- How values reach the shaders (D113), as probed in mpv 0.41
+    local function lin(choice, hdr, linear, m)
+        local o = Looks.option_values(choice, full, 480, 800, nil, m, hdr, linear)["glsl-shader-opts"]
+        return tostring(o.dvp_linear) .. " " .. tostring(o.dvp_hdr) .. " " .. tostring(o.dvp_motion_hdr)
+    end
+    local mo = {strength = "1", n = 2, graph = "x"}
+    eq("linear: sharpen", lin({sharpen = "strong"}, false, "2"), "2 0 nil")
+    eq("linear: not known, mpv's defaults", lin({sharpen = "strong"}, false), "2 0 nil")
+    eq("linear: never for HDR", lin({sharpen = "strong"}, true, "2", mo), "0 1 1")
+    eq("linear: grain", lin({grain = "light"}, false, "1"), "1 nil nil")
+    eq("linear: crt", lin({look = "crt"}, false, "0"), "0 nil nil")
+    eq("linear: motion, Battery", lin({}, false, "0", mo), "nil nil 1")
+    eq("linear: motion", lin({}, false, "2", mo), "nil nil 0")
+    eq("scaling: mpv's defaults", Looks.linear_scaling(true, false, true), "2")
+    eq("scaling: Battery", Looks.linear_scaling(false, false, false), "0")
+    eq("scaling: no sigmoid", Looks.linear_scaling(true, false, false), "1")
+    eq("scaling: linear-upscaling alone is not used", Looks.linear_scaling(true, true, false), "1")
+    eq("scaling: no linear-downscaling turns it all off", Looks.linear_scaling(false, false, true), "0")
+    eq("scaling: linear-upscaling allows both", Looks.linear_scaling(false, true, true), "2")
+    local all = {gradients = "on", sharpen = "strong", bars = "on", look = "crt", grain = "light", cleanup = "light"}
+    e = Looks.effective(all, false, false)
+    check("HDR: the first three stay", e.gradients == "on" and e.sharpen == "strong" and e.bars == "on"
+        and e.look == nil and e.grain == nil and e.cleanup == nil)
+    check("video not known: nothing", next(Looks.effective(all, nil, nil)) == nil)
+    n = Looks.normalize({gradients = "on", sharpen = "strong", bars = "off", look = "crt"})
+    check("effects remembered", n.gradients == "on" and n.sharpen == "strong" and n.bars == nil and n.look == "crt")
+    eq("effects described", table.concat(Looks.describe({gradients = "on", sharpen = "light", bars = "on", grain = "off"}), " · "),
+       "Smooth gradients · Sharpen: light · Blurred bars")
+    eq("summary: none", Looks.summary({bars = "off"}), "Off")
+    eq("summary: one", Looks.summary({look = "crt"}), "CRT")
+    eq("summary: several", Looks.summary({look = "crt", bars = "on"}), "2 on")
     for _, s in ipairs(Looks.SETTINGS) do
         for _, value in ipairs(Looks.ORDER[s]) do check("label " .. s .. " " .. value, Looks.LABELS[s][value] ~= nil) end
         check("title " .. s, Looks.TITLES[s] ~= nil)
@@ -3274,6 +3325,170 @@ do
     eq("jellyfin: a library, none", JF.episodes_ref({kind = "items", key = jid}), nil)
 end
 
+-- Black bars looked for at several moments (D115)
+do
+    local cd, bs = require "dvp.cropdetect", require "dvp.barscan"
+    local function dark(t, b, l, r) return {top = t, bottom = b, left = l, right = r} end
+    local all = cd.common(cd.common(nil, dark(138, 138, 300, 260)), dark(140, 300, 0, 500))
+    eq("moments: dark edges aren't bars", box(cd.crop(all, 1920, 1080)), "1920x800+0+140")
+    eq("moments: a dark scene changes nothing",
+       box(cd.crop(cd.common(all, dark(432, 432, 768, 768)), 1920, 1080)), "1920x800+0+140")
+    eq("moments: a taller scene", cd.crop(cd.common(all, dark(0, 0, 0, 0)), 1920, 1080), nil)
+    eq("moments: only dark scenes", cd.crop(dark(432, 432, 768, 768), 1920, 1080), nil)
+    for _, m in ipairs(cd.MOMENTS) do check("moment inside", m > 0 and m < 1) end
+    check("answer: enough", bs.enough({frames = cd.ENOUGH, dark = all, w = 1920, h = 1080}))
+    check("answer: too few frames for bars", not bs.enough({frames = 1, dark = all, w = 1920, h = 1080}))
+    check("answer: one frame without bars will do", bs.enough({frames = 1, dark = dark(0, 0, 0, 0), w = 1920, h = 1080}))
+    check("answer: none", not bs.enough(nil) and not bs.enough({frames = 0}))
+
+    local Player = require "dvp.player"
+    local keep = {}
+    for _, f in ipairs({"command_native", "command_native_async", "abort_async_command", "get_property",
+                        "get_property_native", "get_property_number", "get_property_bool", "set_property"}) do keep[f] = mp[f] end
+    local bright = false
+    local crop, live, sent, reply, aborted, toast = "", false, nil, nil, 0, nil
+    local W, H = 64, 40
+    mp.command_native = function()   -- the frame shown: bars, and dark sides
+        local black = string.rep("\0", W * 4)
+        local row = string.rep("\0", 20 * 4) .. string.rep("\200", (W - 40) * 4) .. string.rep("\0", 20 * 4)
+        if bright then return {w = W, h = H, stride = W * 4, data = string.rep("\200", W * 4 * H)} end
+        return {w = W, h = H, stride = W * 4, data = black:rep(6) .. row:rep(H - 12) .. black:rep(6)}
+    end
+    mp.command_native_async = function(cmd, cb) sent, reply = cmd, cb; return {} end
+    mp.abort_async_command = function() aborted = aborted + 1 end
+    mp.get_property = function(name, def)
+        if name == "video-crop" then return crop end
+        if name == "stream-open-filename" then return "https://example.org/v?token=SECRET" end
+        return def
+    end
+    mp.get_property_native = function(name) if name == "http-header-fields" then return {"X-Token: SECRET"} end end
+    mp.get_property_number = function(name, def) return name == "duration" and (live and 0 or 100) or def end
+    mp.get_property_bool = function(_, def) return def == nil or true end
+    mp.set_property = function(name, v) if name:find("video-crop", 1, true) then crop = v end end
+    local looks = {current = {}, available = function() return true end, cleanup_available = function() return true end,
+                   set = function(self, k, v) self.current[k] = v end}
+    local remembered
+    local p = setmetatable({ctx = {looks = looks, app_dir = "/app", script_dir = "/app/s",
+                                   toast = function(s) toast = s end,
+                                   clear_toast = function(s) if toast == s then toast = nil end end},
+                            apply_zoom = function() end, render = function() end, render_info = function() end,
+                            remember_picture = function(_, m) remembered = m end}, {__index = Player})
+    local utils = require "mp.utils"
+    local real_json = utils.parse_json
+    local function answer(t, b, l, r, frames)
+        utils.parse_json = function() return {frames = frames or 14, dark = dark(t, b, l, r), w = W, h = H} end
+        local cb = reply; reply = nil
+        cb(true, {status = 0, stdout = "{}"})
+        utils.parse_json = real_json
+    end
+    local function blurred()
+        for _, item in ipairs(p:effects_items()) do if item.label == "Blurred bars" then item.adjust(1) end end
+    end
+    local function fresh() p.scan, p.bars_seen, p.crop_bars, crop, toast, sent, reply, remembered, aborted = nil, nil, false, "", nil, nil, nil, nil, 0 end
+
+    fresh(); p:set_zoom("bars")
+    check("scan: says so", toast and toast:find("Looking for black bars", 1, true) and p:zoom_mode() == "bars")
+    check("scan: address and headers not in the arguments", not table.concat(sent.args, " "):find("SECRET", 1, true)
+        and not table.concat(sent.args, " "):find("example", 1, true) and sent.stdin_data:find("SECRET", 1, true))
+    check("scan: nothing remembered yet", remembered == nil)
+    answer(6, 6, 0, 0)
+    eq("scan: crop without the dark sides", crop, "64x24+0+8")
+    check("scan: crop said and remembered", toast == "Cropped to 64x24" and remembered == "bars" and p.crop_bars == true)
+    p:set_zoom("fit"); sent = nil; p:set_zoom("bars")
+    check("scan: known the second time", sent == nil and crop == "64x24+0+8")
+
+    fresh(); p:set_zoom("bars"); answer(0, 0, 0, 0, 1)
+    check("scan: no bars", crop == "" and p.crop_bars == "none" and toast == "No black bars found")
+    fresh(); p:set_zoom("bars"); local late = reply; p:set_zoom("fill")
+    check("scan: another mode stops it", aborted == 1 and toast == nil and p.crop_bars == false)
+    late(true, {status = 0, stdout = "{}"})
+    check("scan: a late answer does nothing", crop == "" and toast == nil)
+    fresh(); p:set_zoom("bars"); p:stop_scan()
+    check("scan: stops with the video", aborted == 1 and toast == nil and p.scan == nil)
+    fresh(); p:set_zoom("bars"); reply(false, nil); reply(false, nil)
+    check("scan: failed, the frame shown decides", crop == "20x24+22+8" and p.crop_bars == true and p.bars_seen == nil)
+    fresh(); live = true; p:set_zoom("bars")
+    check("scan: live, the frame shown decides", sent == nil and crop == "20x24+22+8" and p.scan == nil)
+    live = false
+
+    -- Blurred bars crops them too (D117)
+    local function off() looks.current.bars = "off"; fresh(); p.blur_crop = false end
+    off(); blurred()
+    check("blur: looks", looks.current.bars == "on" and sent and toast:find("Looking", 1, true) and crop == "")
+    answer(6, 6, 0, 0)
+    check("blur: crops and remembers", crop == "64x24+0+8" and p.crop_bars == true and remembered == "bars"
+        and toast:find("own black bars", 1, true))
+    blurred()
+    check("blur: turned off, the crop goes", crop == "" and p.crop_bars == false and remembered == "fit")
+    sent = nil; blurred()
+    check("blur: known the second time", sent == nil and crop == "64x24+0+8")
+    p:set_zoom("fit"); p:set_zoom("bars"); blurred()
+    check("blur: a crop chosen by hand stays", looks.current.bars == "off" and crop == "64x24+0+8")
+    off(); blurred(); answer(0, 0, 0, 0, 2)
+    check("blur: no bars, no words", toast == nil and crop == "" and p.crop_bars == false and not remembered)
+    off(); bright = true; blurred()
+    check("blur: no dark edges, no search", looks.current.bars == "on" and sent == nil and toast == nil and crop == "")
+    p:set_zoom("bars")
+    check("crop: no dark edges, no search", sent == nil and toast == "No black bars found" and p.crop_bars == "none")
+    bright = false
+    check("possible: top and bottom", cd.possible(dark(20, 20, 0, 0), 1920, 1080))
+    check("possible: one side only", not cd.possible(dark(400, 0, 0, 700), 1920, 1080))
+    check("possible: a dark scene", cd.possible(dark(432, 432, 768, 768), 1920, 1080))
+    off(); blurred(); blurred()
+    check("blur: turned off again", aborted == 1 and toast == nil and p.scan == nil)
+    off(); p.zoom_mode = function() return "fill" end; blurred()
+    check("blur: only with Fit", sent == nil and crop == "")
+    p.zoom_mode = nil; off(); blurred(); p.zoom_mode = function() return "fill" end; answer(6, 6, 0, 0)
+    check("blur: Fill chosen meanwhile", crop == "" and p.crop_bars == false)
+    p.zoom_mode = nil
+    off(); blurred(); reply(false, nil)
+    check("blur: failed at once, tried again", reply ~= nil and toast:find("Looking", 1, true) and p.scan ~= nil)
+    answer(6, 6, 0, 0)
+    check("blur: the second try counts", crop == "64x24+0+8")
+    off(); blurred(); reply(false, nil); reply(false, nil)
+    check("blur: says it couldn't look", toast and toast:find("Couldn't check", 1, true) and crop == "")
+    fresh(); p:set_zoom("bars"); answer(6, 6, 0, 0, 2); answer(6, 6, 0, 0, 2)
+    check("scan: a few pictures and the frame shown", crop == "64x24+0+8" and p.bars_seen == nil)
+    looks.current.bars = "off"; fresh(); crop = "64x24+0+8"; blurred()
+    check("blur: not when cropped", sent == nil and toast == nil)
+    looks.current.bars = "off"; fresh(); blurred(); p:set_zoom("bars"); answer(6, 6, 0, 0)
+    check("blur and crop share a scan", toast == "Cropped to 64x24" and crop == "64x24+0+8")
+    for f, v in pairs(keep) do mp[f] = v end
+end
+
+-- Messages go beside a side menu (D114)
+do
+    local MenuM = require "dvp.menu"
+    local mm = MenuM.new()
+    mm.render = function() end
+    eq("message: no menu", mm:free_center(1280, 600), 640)
+    mm:open({title = "S", style = "side", items = {{label = "x"}}})
+    local free = 1280 - MenuM.side_width(1280)
+    eq("message: beside the menu", mm:free_center(1280, 600), free / 2)
+    eq("message: too long for that", mm:free_center(1280, free), 640)
+    mm:open({title = "C", style = "center", items = {{label = "x"}}})
+    eq("message: center menu", mm:free_center(1280, 600), 640)
+    local where = {}
+    mm.render, mm.layer = nil, {set = function() end, clear = function() end}
+    mm.on_change = function() where[#where + 1] = mm:free_center(1280, 600) end
+    mm:close_top(); mm:close_top()
+    check("message: follows the menus", where[1] == free / 2 and where[#where] == 640)
+end
+
+-- Going back to a menu shows it as it is now (D113)
+do
+    local mm, now = require("dvp.menu").new(), "old"
+    mm.render = function() end
+    mm:open({title = "Under", items = {{label = "x", value = now}, {label = "y"}}, selected = 2,
+             rebuild = function() return {{label = "x", value = now}, {label = "y"}} end})
+    mm:open({title = "Over", items = {{label = "z"}}})
+    now = "new"
+    mm:handle("back")
+    check("menu under rebuilt on the way back", mm:top().title == "Under" and mm:top().items[1].value == "new")
+    mm:handle("back")
+    check("menu closed", not mm:is_open())
+end
+
 -- Motion (D108)
 do
     local Motion = require "dvp.motion"
@@ -3437,7 +3652,7 @@ do
                                  enabled = true, gamma = "pq", mapping = "app", peak = 1000, itm = 0, screen = true}, HdrM)
         hh:apply()
         local watched = 0
-        local pl = {ctx = {display = dd, hdr = hh}, drop_hint_shown = true,
+        local pl = {ctx = {display = dd, hdr = hh, looks = {apply = function() end}}, drop_hint_shown = true,
                     watch_drops = function() watched = watched + 1 end, render_info = function() end}
         Player.set_rendering(pl, "balanced")
         check("quality: Auto to Balanced on a Deck changes nothing", hh.defaults["hdr-compute-peak"] == "no"

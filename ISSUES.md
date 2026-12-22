@@ -1,12 +1,104 @@
 # Code Audit: Findings & Optimization Opportunities
 
-**Status review (2026-12-21, v0.11.1):** every finding in Parts I–XX was checked
+**Status review (2026-12-22, v0.12.0):** every finding in Parts I–XXI was checked
 against the code. Each has a **Status** line: *Solved*, *Partly solved*
 (the rest declined, with the reason), *Not solved (declined)* with the
 reason, *Accepted (by design)*, or *Not a bug* (the finding doesn't match the code). The reasoning for each part is in
 `docs/DECISIONS.md` (Part I: D20–D26, II: D35, III: D39, IV: D40, V: D45,
 VI: D49, VII: D53, VIII: D59, IX: D68, X: D70, XI: D78, XII: D80, XIII: D85,
-XIV: D92, XV: D96, XVI: D98, XVII: D101, XVIII: D104, XIX: D109, XX: D111).
+XIV: D92, XV: D96, XVI: D98, XVII: D101, XVIII: D104, XIX: D109, XX: D111,
+XXI: D113).
+
+---
+
+# Part XXI — v0.12.0 Candidate Audit: Effects (`D112`, 2026-12-22)
+
+All `1527` Lua checks, `30` Python tests, and `25` C gamepad checks in `tests/run.sh` pass. The uncommitted **`v0.12.0`** changes (`D112`: new `app/share/deckvideoplayer/mpv/shaders/dvp-sharpen.glsl`, `dvp/looks.lua`, `dvp/player.lua`, `config.ini`, `tests/run.lua`, and docs) were audited for correctness, parity when off, bugs, optimization opportunities, and security, and verified empirically under `mpv v0.41.0` (`vo=gpu-next`, Vulkan) in headless gamescope at `1280×800` and `3840×2160`:
+
+* **All-off parity with v0.11.1 (verified):** Tested inside `mpv v0.41.0` with the real `dvp/looks.lua` module and spies on `mp.set_property` / `mp.set_property_native`:
+  * When all effects are off, `looks:start()` + `video-params` + `osd-dimensions` performs **0** `mp.set_property*` writes (`deband=false`, `deband-iterations=1`, `border-background="color"`, `background-blur-radius=16`, `vf=[]`, `glsl-shaders=[]`, `glsl-shader-opts={}`).
+  * Toggling all three new effects on (`gradients=on`, `sharpen=strong`, `bars=on`) and back off restores every option identically and yields a **pixel-identical** frame (`0` max diff) compared to untouched playback.
+  * Advancing across `end-file` to a second file in another folder automatically restores all `file-local-options/*` and performs **0** property writes on the next file.
+  * Confirmed none of `[dvp-quality-battery]`, `[dvp-quality-balanced]`, or `[dvp-quality-high]` (or built-in `fast` / `high-quality`) touch any of the 7 options owned by `looks.lua`, and live `Rendering quality` switches (`Balanced` → `Battery` → `High`) update `dvp_sharpen_coded` (`"0"` → `"1"` → `"0"`).
+* **Filter correctness & live GPU measurements (verified):**
+  * **`SCALED` color space & `scale`:** Probed exact float RGB values arriving at `SCALED` across 20+ combinations: SDR arrives linear (`0.2178` for `0x808080`) on upscaling, downscaling, 1-axis stretch, *Fill*, `High + Motion`, and *SDR to HDR* (`0.1914`) under `Balanced`/`High`; arrives coded (`0.5020`) under `Battery`, 1:1 unscaled, 1:1 after `video-crop`, and 1:1 rotated (`--video-rotate=90`, since `SCALED` runs before rotation). HDR10 (`PQ`: `0.1455` / `0.4961` / `0.7471`) and `HLG` (`0.4961`) always arrive coded across `Battery`/`Balanced`/`High`, upscaled/downscaled/1:1, SDR and HDR10 output, *HDR: Off*, *HDR: App*, and `High + Motion`.
+  * **Smooth gradients (`deband=yes`):** Low GPU overhead (`+0.014 ms` at `1280×800` and `3840×2160` on desktop GPU); works on SDR and HDR; combined with *Sharpen: Strong* on a shallow banded gradient, `NOISE = 0.006` prevents noticeable amplification of `deband`'s grain (`mean |dx|`: `0.466` off → `0.479` deband → `0.484` deband + strong sharpen).
+  * **Blurred bars (`border-background=blur`, `background-blur-radius` = 6% of `screen_h`):** Measured `48` at 800p (`+0.033–0.051 ms`, 5+5 Kawase pyramid passes) and `130` at 4K (`+0.031 ms` net on 2.40:1, 7+7 passes); **completely skipped (`0 ms`, zero blur passes)** by `libplacebo` on 16:9 4K video with no bars. Verified on SDR, HDR10 tone-mapped to SDR, HDR10 PQ output, `video-crop`, and vertical rotated (`--video-rotate=90`) video.
+  * **Sharpen (`dvp-sharpen.glsl`):** No division by zero (`d*d + NOISE*NOISE >= 3.6e-5`), `max(..., 0.0)` before fractional `pow()`, zero NaNs on PQ `0.0 → 1.0` edges, zero frame-wide dimming under `High`'s `hdr-compute-peak=yes` on 4,000-nit HDR10 highlights, clean shader ordering (`Motion` → `Sharpen` → `Grain` → `CRT`), and UI verified visually at `1280×800` and `3840×2160`.
+* **Security & input validation:** No vulnerabilities found. `Looks.normalize()` strictly whitelists settings and values against `M.SETTINGS` and `M.LABELS[s][v]`; shader paths, option values, and blur radius math are hardcoded/numeric; `OUR_SHADERS` / `OUR_OPTS` prevent shader/option leakage across files; `looks.json` is written atomically and reloads string keys into a fresh table (immune to the D85 empty-JSON-array issue).
+
+Below are the verified minor bugs, edge cases, and optimization notes found in the `v0.12.0` candidate.
+
+---
+
+## 1. Bugs & Edge Cases (`dvp/looks.lua`, `dvp-sharpen.glsl`, `dvp/player.lua`, `dvp/menu.lua`)
+
+### 1.1. `dvp/looks.lua` & `dvp-sharpen.glsl`: `dvp_sharpen_coded` only checks `linear-downscaling`, misclassifying SDR color space under user `mpv.conf` scaling overrides
+
+* **Status:** *Solved* (D113), with another rule: probed in mpv 0.41, `linear-downscaling=no` with the default sigmoid arrives coded, not linear, and `linear-upscaling` without the sigmoid stays coded.
+* **Severity:** Low (Edge-case bug)
+* **Location:**
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/looks.lua` (`M:apply`, line 361)
+  * `app/share/deckvideoplayer/mpv/shaders/dvp-sharpen.glsl` (line 48)
+* **Problem:**
+  `Looks:apply()` computes `local coded = mp.get_property("linear-downscaling") == "no"` and passes a single boolean `dvp_sharpen_coded` to `dvp-sharpen.glsl`. While this happens to match the app's three built-in profiles (`Battery` disables both `linear-downscaling` and `sigmoid-upscaling`; `Balanced`/`High` enable both), `mpv` actually linearizes SDR **upscaling** when `sigmoid-upscaling=yes` or `linear-upscaling=yes`, and linearizes SDR **downscaling** when `linear-downscaling=yes` — independently.
+  * **Reproduced** in `mpv v0.41.0` (`Balanced` + `--sigmoid-upscaling=no`, a common user override in `~/.config/deckvideoplayer/mpv.conf`): upscaling `960×540` SDR to `1280×800` arrives **coded (`0.5020`)** at `SCALED`, yet `linear-downscaling` is `"yes"`, so `looks.lua` sends `dvp_sharpen_coded=0`. The shader then sets `linear = true` and runs `pow(..., 1/2.4)` / `pow(..., 2.4)` on already-coded values, compressing highlight differences and stretching shadow differences past the `NOISE = 0.006` gate.
+  * Conversely, if a user sets `linear-downscaling=no` while leaving `sigmoid-upscaling=yes`, upscaled SDR arrives **linear (`0.2178`)** while `looks.lua` sends `dvp_sharpen_coded=1`, causing the shader to sharpen raw linear light (suppressing dark detail below `NOISE = 0.006`).
+* **Suggested Fix:**
+  Check all three scaling properties in `Looks:apply()` (e.g., pass separate up/down linear flags — `up_linear = (mp.get_property("linear-upscaling") == "yes" or mp.get_property("sigmoid-upscaling") == "yes")` and `down_linear = (mp.get_property("linear-downscaling") == "yes")` — and test `scale > 1.0005` vs `scale < 0.9995` in `dvp-sharpen.glsl`, or fall back to checking all three when building `coded`).
+
+---
+
+### 1.2. `dvp-sharpen.glsl`: Missing upper clamp in coded/HDR (`PQ`) output allows overshoot past `1.0` (`>10,000` nits in `libplacebo`'s PQ EOTF)
+
+* **Status:** *Partly solved* (D113): capped at 1.0, and only 3 % overshoot for HDR. BT.2020 weights declined.
+* **Severity:** Low (Edge-case / color-domain accuracy)
+* **Location:** `app/share/deckvideoplayer/mpv/shaders/dvp-sharpen.glsl` (lines 33, 67–70)
+* **Problem:**
+  1. Line 69 clamps only the lower bound: `c = max(c + (to - m), vec3(0.0));`. For HDR10 (`PQ`), `linear` is `false` and `OVERSHOOT = 0.08` can push pixels near `1.0` up to `1.08` before returning them to `libplacebo`. Inspecting `libplacebo`'s compiled `pl_shader_linearize` (`mpv --msg-level=vo/gpu-next=trace` on HDR10) confirms `libplacebo` clamps `max(color.rgb, 0.0)` but does **not** clamp `color.rgb <= 1.0` before the ST 2084 PQ EOTF: `1.08` stays below the `~1.99` denominator singularity (verified: zero NaNs on a `0 → 1.0` PQ edge), but maps to `>18,000` nits in linear light. Even below `1.0`, `OVERSHOOT = 0.08` in PQ space is exponential in luminance (e.g., a `1,000`-nit `0.752` highlight next to black can overshoot to `0.812`, nearly `1,950` nits on an HDR display).
+  2. Minor: line 33 hardcodes BT.709 luma weights `vec3(0.2126, 0.7152, 0.0722)` for both SDR and HDR10/HLG (BT.2020 is `vec3(0.2627, 0.6780, 0.0593)` — a small difference on saturated red/blue HDR edges).
+* **Suggested Fix:**
+  Clamp `c` to `[0.0, 1.0]` when returning coded/PQ values (e.g., `c = clamp(c + (to - m), vec3(0.0), vec3(1.0));` — or clamp `to` to `1.0` when `dvp_sharpen_coded > 0.5`), keeping PQ output strictly inside its defined `[0, 1]` range. (Note: clamping `c` to `1.0` on SDR is also safe since SDR output clips to `1.0` and `dvp-grain.glsl` already clamps to `[0.0, 1.0]`.)
+
+---
+
+### 1.3. `dvp/player.lua` & `dvp/menu.lua`: Stacked *Video → Effects* menu edge cases (`refresh()` skips parent menu; `Look`/`Grain` enabled while `video-params` is unknown)
+
+* **Status:** *Partly solved* (D113): points 1 and 2. Point 3 declined: both are on.
+* **Severity:** Low (Minor UI/state edge cases)
+* **Location:**
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/menu.lua` (`M:close_top`, lines 80–84; `M:refresh`, lines 92–99)
+  * `app/share/deckvideoplayer/mpv/scripts/deckplayer/dvp/player.lua` (`M:effects_items`, lines 914–929)
+* **Problem:**
+  1. **Stale parent *Video* menu on `looks.on_change` / `hdr.on_change`:** *Effects* is opened on top of the *Video* menu (`keep_open = true`, `player.lua:980`). `menu:refresh()` only rebuilds `self:top()` (*Effects*), and `menu:close_top()` calls `self:render()` without rebuilding. If `looks.on_change` (or `hdr.on_change`) fires while *Effects* is open, pressing `B` pops back to an un-rebuilt *Video* menu (e.g., stale *Color range* or *HDR* rows).
+  2. **Inconsistent rows while `looks:available() == nil`:** Before the first frame's `video-params` arrives (e.g., slow remote stream or audio-only file), `looks:available()` is `nil`. `Video` hides *Color range* (`if looks:available()`) and shows `Effects: Off` (because `Looks.effective(choice, nil, nil)` returns `{}`), and *Effects* disables *Clean-up* (`not looks:cleanup_available()`), **yet** `Looks.SDR_ONLY[setting] and looks:available() == false` (`player.lua:919`) leaves *Look* and *Grain* selectable and adjustable, showing active labels inside *Effects* while `Video` shows `"Off"` and nothing is applied.
+  3. **Minor UX overlap (*Smooth gradients* + *Clean-up*):** On SD SDR videos where *Clean-up* is on (which already enables `deband=yes`), toggling *Smooth gradients* On/Off has no effect on mpv's options or picture, yet both display as active in *Effects*, the info panel (`Smooth gradients · Clean-up: strong`), and the *Video* menu summary (`"2 on"`).
+* **Suggested Fix:**
+  1. Have `menu:refresh()` rebuild every stacked spec that defines `rebuild` (or call `self:refresh()` instead of `self:render()` in `menu:close_top()` when the stack is non-empty).
+  2. Treat `looks:available() == nil` consistently in `effects_items()` (e.g. disable `Look`/`Grain` until `looks:available()` is `true`, or wait until `video-params` arrives).
+
+---
+
+## 2. Optimization Opportunities & Observations
+
+### 2.1. `dvp-sharpen.glsl`: Halving per-pixel `pow()` calls (30 → 15) in linear mode for Steam Deck iGPU SFU headroom
+
+* **Status:** *Solved* as suggested (D113).
+* **Severity:** Low (Optimization — optional)
+* **Location:** `app/share/deckvideoplayer/mpv/shaders/dvp-sharpen.glsl` (lines 43–60)
+* **Observation:**
+  In linear mode (`Balanced`/`High` on scaled SDR), `coded()` calls `pow(max(c, 0.0), vec3(1.0 / 2.4))` on all 3 channels for each of the 8 neighbors in `luma()` plus the center pixel, and `pow(c, vec3(2.4))` on output — **30 `pow()` calls per pixel** (`~250M pow()` per 4K frame).
+  * **Measured on RTX 4090 at 4K (`3840×2160`):** `0.109 ms` (current, 30 `pow`/px) vs `0.101 ms` (`dvp_sharpen_coded=1`, 0 `pow`/px) vs `0.096 ms` with 1 `pow()` per neighbor (`to_luma(rgb) = linear ? pow(max(dot(rgb, LUMA), 0.0), 1.0 / 2.4) : dot(rgb, LUMA)`). On a discrete GPU the pass is primarily memory-bandwidth bound (9 RGBA16F texture fetches), so the 30 `pow()` calls add only `~0.008 ms` (~7%).
+  * On the Steam Deck's 8-CU RDNA 2 iGPU, each `pow()` lowers to `v_log_f32` + `v_mul_f32` + `v_exp_f32` on the narrower SFU pipeline. Computing `to_luma()` consistently for both center `m` and the 8 neighbors cuts `pow()` from 30 to 15 per pixel (90 → 45 SFU ops/px), uses true linear-luminance perceptual lightness $Y^{1/2.4}$, and stays visually very close to the current output (measured on `1080p → 1280×800` at `Strong`: `mean = 0.26 / 255` on `testsrc2`, `0.03 / 255` on a saturated red edge). *(Note: both `m` and the 8 neighbors must use the same `to_luma()` definition — changing only `luma()` while keeping `dot(coded(c), LUMA)` for `m` breaks flat saturated colors.)*
+
+---
+
+### 2.2. Observation (Pre-existing, not a v0.12.0 regression): Sibling *Effects* shaders (`dvp-grain.glsl`, `dvp-crt.glsl`) under `Rendering quality: Battery`
+
+* **Status:** *Solved* (D113): it was visible (grain +25 %, CRT 17 % more light), and Motion had it too.
+* **Severity:** Info (Pre-existing from v0.8.0 / v0.11.1)
+* **Location:** `app/share/deckvideoplayer/mpv/shaders/dvp-grain.glsl` (line 44), `app/share/deckvideoplayer/mpv/shaders/dvp-crt.glsl`
+* **Note:** `dvp-sharpen.glsl` correctly handles `SCALED` arriving coded under `Battery` quality (`dvp-quality-battery`) and 1:1 unscaled playback. Its sibling shaders `dvp-grain.glsl` and `dvp-crt.glsl` — now grouped with it in the *Effects* submenu — still assume `SCALED` is always linear light (e.g. `dvp-grain.glsl:44` unconditionally runs `pow(c, vec3(1.0 / 2.2))` and `pow(g, vec3(2.2))`). Not caused by v0.12.0, but worth aligning in a future pass if `Battery` + SD looks is a supported combination.
 
 ---
 

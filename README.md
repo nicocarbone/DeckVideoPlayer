@@ -74,11 +74,14 @@ library artwork).
   seasons, with their subtitles, DLNA videos and online videos, to a folder of your
   choice (also the microSD card). Local videos can be deleted from the library menu.
 - **Old SD video** (DVDs, TV recordings, XviD series): interlaced video
-  is deinterlaced to a frame per field, and *Menu → Video* offers a CRT
+  is deinterlaced to a frame per field, and *Menu → Video → Effects* offers a CRT
   look (scanlines), film grain and, for SD videos, a clean-up of
   compression blocks and banding, remembered per folder or show.
   *Color range* fixes videos whose file says the wrong range (grey
   blacks, dull colours).
+- **Effects** for any video (*Menu → Video → Effects*, off by default):
+  smooth gradients against visible steps in skies and dark scenes,
+  sharpening, and blurred instead of black bars.
 - **Motion** (*Menu → Video*, off by default): pictures drawn in between a
   24-30 fps video's own, from less stutter to the "soap opera" look.
   Optional: while it is off, the video is shown exactly as it is. Inspired

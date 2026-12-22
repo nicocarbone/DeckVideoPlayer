@@ -5,6 +5,40 @@ text of its GitHub release (CI extracts it, see `docs/DEVELOPMENT.md` §7),
 so write it for people installing the app, and add one for every release.
 Design details behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
+## v0.12.0 (2026-12-22)
+
+### New
+
+- **Effects** in the Video menu, with three new choices. All are off unless
+  you turn them on, work with SDR and HDR video, and are remembered for the
+  folder or show:
+  - **Smooth gradients** removes the visible steps in skies, fog and dark
+    scenes, common in streamed or heavily compressed video.
+  - **Sharpen** (*Light*, *Medium*, *Strong*) brings out detail in soft
+    video, such as SD or 720p on a Deck, or 1080p on a 4K TV, without
+    outlines around edges.
+  - **Blurred bars** fills the black bars around the picture with a soft
+    blur of it: 4:3 shows, vertical phone videos, widescreen films. (Bars
+    that are part of the video itself are found and cropped first, which can
+    take a few seconds.)
+
+### Changed
+
+- *Look*, *Grain* and *Clean-up* moved into *Effects*, so the Video menu is
+  shorter. What you had chosen stays.
+
+### Fixed
+
+- *Picture: Crop black bars* looks at several moments of the video instead of
+  only the picture on screen, so dark scenes no longer make it cut the sides
+  or crop videos without bars. A message shows while it looks; it can take a
+  few seconds with streamed videos. A thin dark line left at the edge is gone
+  too (for a video cropped before: choose *Fit*, then *Crop black bars*
+  again).
+- Messages no longer cover an open menu when there is room beside it.
+- With *Rendering quality: Battery*, *Grain* was too strong and the *CRT*
+  look too bright. They now look the same as with the other qualities.
+
 ## v0.11.1 (2026-12-21)
 
 ### New

@@ -4088,3 +4088,164 @@ delays are irregular.
   make a picture look slower, and it would hide real slow ones).
 - **Not bugs:** spaces in a `profile=` list (mpv refuses them too) and
   `profile-cond` among the options (it isn't there).
+
+## D112. Effects: smooth gradients, sharpen, blurred bars (v0.12.0)
+
+2026-12-22. Asked for by the owner after Motion ("picture polish"); all off
+by default.
+
+- **Menu:** a submenu, *Effects*, with these three and *Look*, *Grain* and
+  *Clean-up* (D69), which made the Video menu scroll. The row says what is
+  on. Kept in `dvp/looks.lua` and `looks.json` like those: per folder or
+  show, as such videos usually share the need. Unlike them they work on HDR.
+- **Smooth gradients** is mpv's `deband` with its default strength, on or
+  off: at 1080p it hides the steps of a dark gradient encoded at 250 kb/s,
+  so strengths would be one more choice for little. *Clean-up* sets the
+  same option; both on, *Clean-up*'s number of passes counts.
+- **Sharpen** is a shader of our own, `dvp-sharpen.glsl`, on the scaled
+  picture: after Motion (which should search the picture as it is), before
+  grain and the CRT lines. An unsharp mask of the brightness that can pass
+  the neighbours' range by only 8 % (3 % for HDR), and ignores differences near 0.6 % of
+  full scale (noise). AMD's CAS gave the idea; no code of it is used. mpv's
+  own `sharpen` has neither limit. The first *Sharp* look of v0.8.0's test
+  builds (D69) was turned down by the owner; this one is a choice of its
+  own, with strengths. Neighbours are taken 0.7 video pixels away where the
+  video is enlarged: next-door screen pixels hold nothing new there.
+  SDR values are sharpened as coded: they arrive as linear light when
+  scaled, except with the *Battery* quality, which scales as coded (the app
+  tells the shader, D113).
+- **Blurred bars** is mpv's `border-background=blur`; it blurs the finished
+  picture, so HDR, looks and Motion need nothing special, and costs nothing
+  without bars. The radius is 6 % of the screen's height, the same look on
+  any screen. mpv can't dim them. Bars that are part of the video are
+  picture to mpv: *Crop black bars* first. (A thin dark line it left next
+  to a blur: D116.)
+- **Measured** on the development PC (RTX 4090): with 4K 10-bit video at 4K
+  and *High*, 0.93 ms per picture; smooth gradients +0.06, sharpen +0.15,
+  blurred bars +0.01 (4:3 video). At 1280x800: about +0.02 for sharpen.
+  Sharpen on a photo encoded at 540p, shown at 1280x800: differences between
+  neighbouring pixels +10 to 20 %, faint noise +8 % at most. Not measured on
+  a Deck.
+- **Checked** in headless gamescope at 1280x800 and 4K, SDR and HDR: menus,
+  pictures, subtitles over the bars, everything on with Motion at 4K (no
+  drops), *Crop black bars* finds the same rectangle with them on, another
+  video gets its own choices, and with all off again the picture is
+  identical, pixel for pixel, to one never touched.
+
+## D113. Twenty-first audit (ISSUES.md Part XXI): Effects
+
+2026-12-22, of v0.12.0's first test build.
+
+- **Fixed: linear or coded.** Sharpen was told how SDR values arrive from
+  `linear-downscaling` alone: right for the app's three qualities, wrong for
+  some `mpv.conf` files. The rule, read in mpv 0.41 and libplacebo 7.360 and
+  probed in eight combinations: with `linear-downscaling` and
+  `linear-upscaling` both off, never linear; else linear when scaled down,
+  and when scaled up only with `sigmoid-upscaling`. (The audit's suggestion
+  was another rule, wrong in three of the eight: `linear-upscaling` alone
+  doesn't make upscaled video linear.) `Looks.linear_scaling()` gives
+  `dvp_linear` to the shaders, which add whether the picture is scaled.
+- **Fixed: Grain, CRT and Motion with *Battery* quality** (older than
+  v0.12.0). They took scaled SDR for linear light, which *Battery* doesn't
+  make. Grain was 25 % stronger in the mid-tones and the CRT look gave 17 %
+  more light instead of 3 %; now they match *Balanced*. Grain and CRT use
+  the same `dvp_linear`; Motion is told the values are coded when they never
+  are linear. Other qualities: as before, the CRT look to the pixel.
+- **Fixed: Sharpen on HDR.** 8 % past the neighbours is much more light in
+  HDR's values than in SDR's, and SDR's white is a limit that HDR lacks: 3 %
+  for HDR now, and nothing is pushed past the largest value there is.
+- **Fixed:** going back from *Effects* rebuilds the *Video* menu
+  (`Menu:close_top()`), and *Look*, *Grain* and *Clean-up* are not offered
+  until it is known whether the video is SDR.
+- **Done:** half the `pow()` calls in Sharpen (one per neighbour).
+- **Declined:** BT.2020 weights for the brightness of HDR colours (the
+  same amount is added to red, green and blue either way; the weights only
+  steer how much), and hiding the overlap of *Smooth gradients* with
+  *Clean-up*, which includes it: both are on, and each stays when the other
+  is turned off.
+
+## D114. Blurred bars says when the bars are in the video
+
+(It crops them itself since D117; the rest stands.)
+
+2026-12-22, after the owner's test of the second v0.12.0 build: with a film
+whose black bars are encoded in the video, only the strips outside the video
+were blurred.
+
+- Turning *Blurred bars* on looks for such bars, with *Crop black bars*'
+  detection (D42, D115), and suggests that mode. Nothing is looked for with
+  a crop in place, nor when a video opens with the choice remembered.
+- **Not done: cropping by itself.** Films that switch to a taller picture
+  for some scenes would lose part of those, and the picture would change
+  size without being asked to.
+- Messages are centred beside an open side menu when they fit there
+  (`Menu:free_center()`): this one covered the menu's first row.
+
+## D115. Black bars are looked for at several moments of the video
+
+2026-12-22. *Crop black bars* (D42) went by the frame shown. In two film
+samples at five moments each, it was right at one of five with bars (dark
+scene edges were cut at the sides too) and at three of five without any.
+
+- A bar is dark in **every** picture: up to 14 single pictures across the
+  video (`cropdetect.MOMENTS`), and for each side the fewest dark lines of
+  all. It stops as soon as no side can be a bar, so most videos without bars
+  take one to three. At least five are needed to say there are bars. A film
+  with taller scenes isn't cropped if one of them is among the pictures.
+  When cropping, the frame shown counts too. Both samples are right now.
+- **A second mpv takes them** (`mpv/barscan.lua`, started by
+  `dvp/barscan.lua`; no window, sound or config): it opens the address the
+  player has open, yt-dlp's included, with the same headers, and seeks to
+  key frames. Seeking in the player itself would interrupt the video;
+  ffmpeg can't read mpv's addresses for video and audio apart. It decodes in
+  software on one thread, reads nothing ahead and ends with the video.
+- **Address and headers go through stdin**, never the command line: they
+  can hold a token.
+- The UI doesn't wait. A message and the Picture row say that it is
+  looking; another choice, or the video's end, stops it. What was found is
+  kept while the video plays, so the crop that the hint (D114) suggests is
+  immediate.
+- It ends after 30 s (D116) with what it has. Too few pictures, a failure or
+  a live stream: the frame shown and what was seen decide, for the crop; the
+  hint only says that it couldn't look.
+- Measured on the development PC: 1.2 s for a local 720p HEVC sample with
+  bars, 0.2 s without; about 4 s for a 4K HDR film from a media server on
+  the LAN, no dropped frames. Not measured on a Deck.
+
+## D116. Black bars, after the owner's test of the fourth v0.12.0 build
+
+2026-12-22.
+
+- **A thin dark line between the cropped picture and the blur.** The crop
+  ended where the bar did (rounded towards the bar), and scaling mixes in the
+  lines next to the edge: the outermost row was 120 instead of 144 in a flat
+  grey 4K test. Bars are now rounded up to even and cropped two lines
+  further (`cropdetect.INSET`); no line then, at 1280x800 and 4K, with
+  *Battery*, *Balanced* and *High*. A crop remembered before keeps its line
+  until chosen again.
+- **The check started by *Blurred bars* failed once.** Not reproduced (five
+  of five here, about 5 s each, most of it network). A check that failed or
+  ran out of its 15 s was silent for the hint, while the crop fell back on
+  the frame shown, so the likely cause is a slow start over Wi-Fi. Now: 30 s,
+  a second try if it fails within 10 s, and a message if it couldn't look.
+- **Messages off centre.** One shown beside a side menu (D114) stayed there
+  after the menu closed. It is placed again when a menu opens or closes
+  (`menu.on_change`).
+
+## D117. Blurred bars crops the video's own black bars
+
+2026-12-22. Replaces D114's hint: in the owner's test it read as a failure
+("without actually cropping the video").
+
+- Turning it on looks for the bars (D115) and crops them, as *Crop black
+  bars* would, remembered the same way. Turning it off undoes that crop; one
+  chosen by hand stays.
+- D114's reason against it was a check of one frame. With pictures across
+  the whole video, a film with taller scenes isn't cropped if one of them is
+  among the pictures. A short one can still be missed: *Picture: Fit*.
+- Most videos without bars aren't searched: a bar is dark in every frame,
+  so if the frame shown has no dark edges there are none
+  (`cropdetect.possible()`, also for *Crop black bars*).
+- Only with *Fit*, and only what the check is sure of: without enough
+  pictures it crops nothing and says that it couldn't look. Not when a video
+  opens with the choice remembered: the crop is remembered too.

@@ -76,10 +76,22 @@ function M:shows(spec)
     return false
 end
 
+-- Where something `w` wide goes, centred on a screen `W` wide: beside an
+-- open side menu if it fits there, else in the middle.
+function M:free_center(W, w)
+    local spec = self:top()
+    if spec and spec.style == "side" then
+        local free = W - M.side_width(W, spec.wide)
+        if w + 32 <= free then return free / 2 end
+    end
+    return W / 2
+end
+
 function M:close_top()
     local spec = table.remove(self.stack)
     if spec and spec.on_cancel then spec.on_cancel() end
-    self:render()
+    -- (The menu under it may have changed meanwhile.)
+    self:refresh()
 end
 
 function M:close_all()
@@ -182,6 +194,7 @@ end
 
 function M:render()
     local spec = self:top()
+    if self.on_change then self.on_change() end   -- (set by main.lua, for messages)
     self.marquee:begin()
     if not spec then
         self.marquee:finish()
