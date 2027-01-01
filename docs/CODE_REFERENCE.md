@@ -242,6 +242,17 @@ User-Agent. Bump it with the metainfo `<release>` when releasing.
 Each drawing is its own ASS event: `{\an7\pos(0,0)\p1}` with absolute
 coordinates. libass draws it at those coordinates (verified visually).
 
+## `dvp/controls.lua`: controller or keyboard hints (D118)
+
+- `mode(setting, device, game_mode)`: `"controller"`, `"keyboard"` or
+  `"follow"`. `new(setting, device, game_mode, data_dir)`: `.keyboard` is what
+  to show; the last one used is kept in `controls.json`.
+- `:used(kind)`: a key was used (`input.kind(key)`: `"controller"`,
+  `"keyboard"`, nil for media keys and the mouse); returns whether the hints
+  change. main.lua then sets `ui.keyboard` and redraws.
+- `ui.hints()` draws `ui.KEY_NAMES` while `ui.keyboard` is set; a hint's third
+  field names another key. `o.max_w`: smaller if key names don't fit.
+
 ## `dvp/input.lua`: buttons → actions
 
 `KEYS[action] = {key names…}`: mpv gamepad names (`GAMEPAD_ACTION_DOWN` =

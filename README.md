@@ -257,8 +257,12 @@ Uninstall with `./scripts/install-steamos.sh --uninstall`.
 | **View** | Video info (source, codec, bitrate, HDR, tracks, path) | Playback info (decoder, HDR, refresh) |
 | **Menu** | Library menu | Playback menu (tracks, video and HDR settings, subtitle size, brightness and delay, audio delay, speed…) |
 
-A keyboard also works (arrows, Enter, Esc/Backspace, `x`, `y`, `m`, `i`,
-PgUp/PgDn, Home/End; `]`, `[` and `\` for the speed).
+A keyboard also works, and outside game mode the hints on screen show its
+keys once you use it: arrows, Enter or Space, Esc or Backspace, `x`, `y` (in
+a video also `s` subtitles, `a` audio), `m` menu, `i` info, PgUp/PgDn,
+Home/End; `]`, `[` and `\` for the speed, `0` and `9` for the volume, `u`
+mute, `f` full screen or window (not in game mode), Ctrl+Q quit. On a Steam
+Deck the hints always show the controller's buttons.
 
 ### Your own buttons
 

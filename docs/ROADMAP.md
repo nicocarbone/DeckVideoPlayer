@@ -367,6 +367,10 @@ bars*, all off by default and for SDR and HDR, next to *Look*, *Grain* and
 *Clean-up*. *Blurred bars* also crops bars encoded in the video, and *Crop
 black bars* looks at several moments of it. GPU time not measured on a Deck.
 
+v0.12.1 (released 2027-01-01, D118): keyboard hints
+outside game mode, keys for window, volume and mute. For laptops; nothing
+changes on a Deck or in game mode.
+
 v0.13.0 (planned): the first version published in the app's own Flatpak
 repository on GitHub Pages (D81), so installs update themselves (moved
 from v0.9.0 by the owner, then planned for v0.10.0, v0.11.0 and v0.12.0,
@@ -438,6 +442,11 @@ which went to other features):
 
 ## Later (not scheduled)
 
+- **Mouse and touchpad** (for laptops, a 0.x release of its own): a pointer
+  that shows while it moves, click to choose a row or button, the wheel,
+  clicking the progress bar to seek. Every row and menu has to know where it
+  is drawn. The Deck's trackpads and touchscreen also act as a mouse (why
+  clicks are not bound today, D10), so nothing may change there.
 - **Automatic headphone detection**: *Auto* for headphone surround and the
   TV speaker mix, choosing by the output. `pactl` is in the runtime and
   works through the sandbox's PulseAudio socket; `pactl -f json` gives the

@@ -356,7 +356,7 @@ function M:render()
     local hints = {{"A", "Select"}, {"B", "Back"}}
     local cur = items[spec.selected]
     if cur and cur.adjust then table.insert(hints, 1, {"DPAD_LR", "Adjust"}) end
-    a:hints(hints, px + pw - 28, py + ph - 36, {size = 26})
+    a:hints(hints, px + pw - 28, py + ph - 36, {size = 26, max_w = pw - 56})
 
     self.marquee:finish()
     self.layer:set(a:build())

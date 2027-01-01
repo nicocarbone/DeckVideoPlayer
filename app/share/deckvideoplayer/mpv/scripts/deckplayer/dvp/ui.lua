@@ -450,7 +450,18 @@ end
 -- Controller button glyphs + hint bars
 ---------------------------------------------------------------------------
 
-local function glyph_width(btn, s)
+-- Set by main.lua (dvp/controls.lua): hints show these keys instead of a
+-- controller's buttons (D118). A hint can name another key, its third field.
+M.keyboard = false
+M.KEY_NAMES = {A = "Enter", B = "Esc", X = "X", Y = "Y", MENU = "M", VIEW = "I", L1 = "PgUp", R1 = "PgDn",
+               L2 = "Home", R2 = "End", DPAD_LR = "← →", DPAD_UD = "↑ ↓", DPAD = "Arrows"}
+
+local function key_width(key, s)
+    return math.max(s, M.text_width(key, s * 0.6) + s * 0.65)
+end
+
+local function glyph_width(btn, s, key)
+    if M.keyboard then return key_width(key or M.KEY_NAMES[btn] or btn, s) end
     if btn == "A" or btn == "B" or btn == "X" or btn == "Y" then return s end
     if btn == "DPAD" or btn == "DPAD_LR" or btn == "DPAD_UD" then return s end
     if btn == "MENU" or btn == "VIEW" then return s * 1.25 end
@@ -464,7 +475,13 @@ function Ass:button(btn, x, cy, s, o)
     local fg = o.color or M.theme.text
     local bg = o.inner or M.theme.bg
     local op = o.opacity or 1
-    local w = glyph_width(btn, s)
+    local w = glyph_width(btn, s, o.key)
+    if M.keyboard then
+        self:rect(x, cy - s / 2, w, s, {radius = s * 0.2, color = fg, opacity = op})
+        self:text(x + w / 2, cy, o.key or M.KEY_NAMES[btn] or btn,
+            {align = 5, size = s * 0.6, bold = true, color = bg, opacity = op})
+        return w
+    end
     if btn == "A" or btn == "B" or btn == "X" or btn == "Y" then
         self:circle(x + s / 2, cy, s / 2, {color = fg, opacity = op})
         self:text(x + s / 2, cy, btn, {align = 5, size = s * 0.72, bold = true, color = bg, opacity = op})
@@ -500,7 +517,7 @@ function Ass:button(btn, x, cy, s, o)
     return w
 end
 
--- hints: list of {button, label}. Draws right-aligned ending at x_right.
+-- hints: list of {button, label[, key]}. Draws right-aligned ending at x_right.
 -- Width Ass:hints() would use for these hints.
 function M.hints_width(hints, o)
     o = o or {}
@@ -508,7 +525,7 @@ function M.hints_width(hints, o)
     local fs = o.font_size or s * 0.82
     local total = 0
     for i, h in ipairs(hints) do
-        total = total + glyph_width(h[1], s) + s * 0.35 + M.text_width(h[2], fs) + (i > 1 and s * 0.95 or 0)
+        total = total + glyph_width(h[1], s, h[3]) + s * 0.35 + M.text_width(h[2], fs) + (i > 1 and s * 0.95 or 0)
     end
     return total
 end
@@ -516,19 +533,22 @@ end
 function Ass:hints(hints, x_right, cy, o)
     o = o or {}
     local s = o.size or 26
+    -- Key names are wider than buttons: smaller if they don't fit (a narrow
+    -- window).
+    if M.keyboard and o.max_w then s = s * math.min(1, o.max_w / M.hints_width(hints, o)) end
     local fs = o.font_size or s * 0.82
     local gap = s * 0.35
     local spacing = s * 0.95
     local total = 0
     local widths = {}
     for i, h in ipairs(hints) do
-        widths[i] = glyph_width(h[1], s) + gap + M.text_width(h[2], fs)
+        widths[i] = glyph_width(h[1], s, h[3]) + gap + M.text_width(h[2], fs)
         total = total + widths[i] + (i > 1 and spacing or 0)
     end
     local x = x_right - total
     if o.align == "left" then x = o.x_left end
     for i, h in ipairs(hints) do
-        local gw = self:button(h[1], x, cy, s, {color = o.color, inner = o.inner, opacity = o.opacity})
+        local gw = self:button(h[1], x, cy, s, {key = h[3], color = o.color, inner = o.inner, opacity = o.opacity})
         self:text(x + gw + gap, cy, h[2], {size = fs, color = o.color or M.theme.text,
             opacity = o.opacity, outline = o.outline})
         x = x + widths[i] + spacing

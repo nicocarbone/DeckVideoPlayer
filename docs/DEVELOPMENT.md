@@ -519,6 +519,10 @@ DECISIONS.md or the README "Known limitations".
     turning it on crops them, off undoes it (D117),
     also streamed, and in a dark scene the crop leaves the sides alone (D115). *GPU time* and *Dropped* with 4K HDR and
     Motion on *Full*. Docked at 4K too.
+23. Button hints (D118): on a Deck, in game mode and in desktop mode, always
+    the controller's, also after a back button mapped to a key (`]`). On a
+    laptop: key names after a key, buttons after a controller's, the same
+    after a restart; F, 0, 9 and U.
 
 ## 9. Recipes for common changes
 

@@ -24,6 +24,8 @@
 #   COOKIES=FILE       [online] cookies_file = FILE (a test cookies file for
 #                      yt-dlp; online videos, D84)
 #   SLANG=spa,eng      [playback] subtitle_languages (default: the template's)
+#   HINTS=keyboard     [interface] button_hints = auto|controller|keyboard (D118;
+#                      auto is the controller's here: game mode)
 #   LIST_SORT=date     [online] list_sort (lists of online videos, D100)
 #   XWAYLAND2=1        two Xwayland servers, app on the second one (like
 #                      SteamOS game mode, where Steam has the first)
@@ -132,6 +134,9 @@ if [ -n "${HWDEC:-}" ]; then
 fi
 if [ -n "${LIST_SORT:-}" ]; then
     sed -i "s|^list_sort = .*|list_sort = $LIST_SORT|" "$CFG/config/config.ini"
+fi
+if [ -n "${HINTS:-}" ]; then
+    sed -i "s|^button_hints = .*|button_hints = $HINTS|" "$CFG/config/config.ini"
 fi
 
 gs_args="--backend headless -W $W -H $H"

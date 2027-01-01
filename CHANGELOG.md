@@ -5,6 +5,21 @@ text of its GitHub release (CI extracts it, see `docs/DEVELOPMENT.md` §7),
 so write it for people installing the app, and add one for every release.
 Design details behind each change are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
+## v0.12.1 (2027-01-01)
+
+For laptops and desktops with a keyboard. With a controller, on a Steam Deck
+and in game mode, everything looks and works as before.
+
+### New
+
+- **Keyboard hints:** the hints at the bottom of the screen and *Menu →
+  Controls* show keys (Enter, Esc, PgUp…) when you use a keyboard, and
+  buttons again when you use a controller. The last one used is remembered.
+  On a Steam Deck and in game mode they always show the controller's.
+  `button_hints` in `config.ini` can set one or the other.
+- **New keys:** F switches between full screen and a window (not in game
+  mode), 0 and 9 change the volume, and U mutes. All other keys are as before.
+
 ## v0.12.0 (2026-12-22)
 
 ### New

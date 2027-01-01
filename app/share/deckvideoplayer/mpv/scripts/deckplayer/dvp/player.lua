@@ -343,6 +343,8 @@ function M:change_volume(delta)
     local max = self.cfg.playback.volume_max
     local v = util.clamp(mp.get_property_number("volume", 100) + delta, 0, max)
     mp.set_property_number("volume", v)
+    -- (Muted with a keyboard: a controller has no button for it.)
+    if delta > 0 then mp.set_property_bool("mute", false) end
     self.ctx.toast(string.format("Volume %d%%", v))
 end
 
@@ -426,9 +428,14 @@ function M:handle(action)
         -- Checked now: the 1 s timer may not have seen the marker yet.
         if self:check_marker() then return end
         if self.marker then self:skip_marker() else self:chapter(1) end
-    elseif action == "up" then
+    elseif action == "up" or action == "volume_up" then
         self:change_volume(5)
-    elseif action == "down" then
+    elseif action == "mute" then
+        local mute = not mp.get_property_bool("mute", false)
+        mp.set_property_bool("mute", mute)
+        self.ctx.toast(mute and "Muted" or "Sound on")
+        self:render()   -- the badge
+    elseif action == "down" or action == "volume_down" then
         self:change_volume(-5)
     elseif action == "speed_up" or action == "speed_down" then
         local speed = mp.get_property_number("speed", 1)
@@ -1227,6 +1234,7 @@ function M:badges()
     if not M.normal_speed(speed) then
         out[#out + 1] = {text = M.speed_label(speed), color = ui.theme.accent}
     end
+    if mp.get_property_bool("mute", false) then out[#out + 1] = {text = "Muted", color = ui.theme.accent} end
     return out
 end
 
@@ -1324,18 +1332,18 @@ function M:render()
         return
     end
     a:hints({
-        {"A", paused and "Play" or "Pause"},
+        {"A", paused and "Play" or "Pause", "Space"},
         -- Both shoulders, with a direction: "L1 60s" alone read as a single
         -- 60 s jump and hid that R1 goes forward.
         {"DPAD_LR", string.format("±%ds", self.cfg.playback.seek_short)},
         {"L1", string.format("−%ds", self.cfg.playback.seek_long)},
         {"R1", string.format("+%ds", self.cfg.playback.seek_long)},
-        {"X", "Subtitles"},
-        {"Y", "Audio"},
+        {"X", "Subtitles", "S"},
+        {"Y", "Audio", "A"},
         {"MENU", "Menu"},
         -- The bar is only on screen when B would hide it (B again stops).
         {"B", "Hide"},
-    }, bx1, H - 34, {size = 24, outline = 1})
+    }, bx1, H - 34, {size = 24, outline = 1, max_w = bw})
 
     self.layer:set(a:build())
 end

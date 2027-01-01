@@ -1729,7 +1729,7 @@ function M:render()
     if self:sortable() then hints[#hints + 1] = {"Y", "Sort"} end
     if cur and not cur.is_dir then hints[#hints + 1] = {"VIEW", "Info"} end
     hints[#hints + 1] = {"MENU", "Menu"}
-    a:hints(hints, W - margin, H - FOOTER_H / 2, {size = 28})
+    a:hints(hints, W - margin, H - FOOTER_H / 2, {size = 28, max_w = W - 2 * margin})
 
     self.marquee:finish()
     self.layer:set(a:build())

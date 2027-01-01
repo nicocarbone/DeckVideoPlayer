@@ -14,6 +14,7 @@ non-trivial.
 | Choices remembered per movie or season | `…/dvp/memory.lua` (store, keys), `…/dvp/submemory.lua` (subtitles, D72), `…/dvp/videomemory.lua` (Picture, HDR, D73; online Quality per list, D89) |
 | Menus/dialogs component | `…/dvp/menu.lua` |
 | Drawing primitives, icons, button glyphs, theme | `…/dvp/ui.lua` |
+| Hints: controller buttons or keyboard keys (D118) | `…/dvp/controls.lua`, `KEY_NAMES` in `…/dvp/ui.lua` |
 | Button → action mapping | `…/dvp/input.lua`; stick and trigger keys come from mpv, patched in `packaging/flatpak/patches/mpv-gamepad-axes.patch` (D97) |
 | Wiring, lifecycle, resume save/restore | `…/main.lua` |
 | Settings schema | `…/dvp/config.lua` + `app/share/deckvideoplayer/config.ini` |
@@ -80,7 +81,7 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   tests: `dev-run.sh` and `headless-run.sh` use `.dev/`;
   `steam_shortcut.py` should be tested against a fake `HOME`.
 
-## Current state (2026-12-22, v0.12.0)
+## Current state (2027-01-01, v0.12.1)
 
 - v0.1.0: local folders + removable media, resume, watched markers,
   refresh-rate matching, HDR passthrough, track menus, Flatpak + SteamOS
@@ -379,6 +380,14 @@ Visual changes: take screenshots with `tools/headless-run.sh` at 1280×800
   audit (ISSUES.md Part XXI) reviewed in D113. Checked in headless gamescope
   and the Flatpak, streamed from the test servers and YouTube too; the owner
   tried six test builds (GPU time and battery not measured on a Deck).
+- v0.12.1 (2027-01-01, D118): keyboard hints outside game mode
+  (`dvp/controls.lua`, `ui.keyboard`, `[interface] button_hints`): key names
+  after a key, buttons after a controller's, the last one kept in
+  `controls.json`; on a Deck and in game mode always the controller's. Keys
+  F (window), 0 / 9 (volume), U (mute). Controller screens compared with
+  v0.12.0's (same pixels); checked in headless gamescope, on a virtual X
+  screen without it (`HINTS=` in `tools/headless-run.sh`) and in the
+  Flatpak; the owner tried the test build on a laptop, not on a Deck.
 - Planned: see `docs/ROADMAP.md`. Next, in order: rename library sources
   (the UI's first text field), in-app SMB (libsmb2 helper), NFS,
   copies from network shares, next episode from *Continue watching*.

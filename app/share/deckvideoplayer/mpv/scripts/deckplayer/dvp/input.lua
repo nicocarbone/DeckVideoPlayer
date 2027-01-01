@@ -26,6 +26,11 @@ M.KEYS = {
     speed_up     = {"GAMEPAD_RIGHT_STICK_UP", "]"},
     speed_down   = {"GAMEPAD_RIGHT_STICK_DOWN", "["},
     speed_toggle = {"GAMEPAD_RIGHT_STICK", "\\"},
+    -- Keyboard only (D118).
+    volume_up    = {"0"},
+    volume_down  = {"9"},
+    mute         = {"u"},
+    fullscreen   = {"f"},
     playpause = {"PLAYPAUSE", "PLAY", "PAUSE", "p"},
     stop     = {"STOP"},
     quit     = {"CLOSE_WIN", "POWER", "Q", "Ctrl+q"},
@@ -34,6 +39,7 @@ M.KEYS = {
 -- Actions that fire repeatedly while the button is held.
 local REPEATABLE = {
     up = true, down = true, left = true, right = true,
+    volume_up = true, volume_down = true,
     lb = true, rb = true,   -- not the triggers: holding R2 on "Skip intro"
                             -- must not go on to the next chapter
                             -- (nor the speed: one flick, one step)
@@ -41,7 +47,20 @@ local REPEATABLE = {
 
 -- Actions for a video only: elsewhere a thumb on the right stick (or on a
 -- trackpad that acts as it) does nothing at all.
-M.PLAYBACK_ONLY = {speed_up = true, speed_down = true, speed_toggle = true}
+M.PLAYBACK_ONLY = {speed_up = true, speed_down = true, speed_toggle = true,
+                   volume_up = true, volume_down = true, mute = true}
+
+-- Keys that say nothing about what is being used: a remote's or headset's
+-- media keys, the mouse or a trackpad, the window's close button.
+local NEITHER = {PREV = true, NEXT = true, PLAYPAUSE = true, PLAY = true, PAUSE = true, STOP = true,
+                 POWER = true, CLOSE_WIN = true}
+
+-- Pure: "controller", "keyboard" or nil (neither) for a key's name.
+function M.kind(key)
+    if key:sub(1, 8) == "GAMEPAD_" then return "controller" end
+    if NEITHER[key] or key:find("^WHEEL_") or key:find("^MBTN_") then return nil end
+    return "keyboard"
+end
 
 -- Analog triggers (D90): mpv 0.41 turns them into key presses at a fixed
 -- threshold with no hysteresis, so one pull crossing it slowly gives
@@ -67,19 +86,23 @@ function M.trigger_pull(st, event, now)
     return true
 end
 
-function M.init(dispatch)
+-- `used(kind)` is called before `dispatch(action)`, for the hints (D118).
+function M.init(dispatch, used)
     for action, keys in pairs(M.KEYS) do
         for i, key in ipairs(keys) do
             local name = "dvp-" .. action .. "-" .. i
+            local kind = M.kind(key)
+            local function act()
+                used(kind)
+                dispatch(action)
+            end
             if M.ANALOG[key] then
                 local st = {}
                 mp.add_forced_key_binding(key, name, function(e)
-                    if M.trigger_pull(st, e.event, mp.get_time()) then dispatch(action) end
+                    if M.trigger_pull(st, e.event, mp.get_time()) then act() end
                 end, {complex = true})
             else
-                mp.add_forced_key_binding(key, name, function()
-                    dispatch(action)
-                end, {repeatable = REPEATABLE[action] or false})
+                mp.add_forced_key_binding(key, name, act, {repeatable = REPEATABLE[action] or false})
             end
         end
     end

@@ -4249,3 +4249,27 @@ scene edges were cut at the sides too) and at three of five without any.
 - Only with *Fit*, and only what the check is sure of: without enough
   pictures it crops nothing and says that it couldn't look. Not when a video
   opens with the choice remembered: the crop is remembered too.
+
+## D118. Keyboard hints and keys for laptops (v0.12.1)
+
+2027-01-01. The owner also uses the app on a laptop. The Deck and the Steam
+Machine stay the main use and must not change.
+
+- **Hints follow what was used last**, outside game mode: key names after a
+  keyboard key, buttons after a controller's. Media keys and the mouse say
+  nothing. Kept in `controls.json`, so a laptop starts with the right ones.
+- **Never on a Deck or in game mode.** Steam Input can put keyboard keys on
+  back buttons (the README suggests it), and a Deck in desktop mode sends
+  keys for its own buttons: following them would flip the hints.
+  `[interface] button_hints` overrides all of it.
+- **Keys:** the hints name S and A for subtitles and audio in a video (bound
+  since v0.1). New: F (window or full screen; ignored in game mode), 0 and 9
+  (volume, as in mpv), U (mute: M is the menu). Turning the volume up ends a
+  mute, because a controller has no button for it, and a badge shows it. The
+  window takes 75 % of the screen and keeps its size between videos; those
+  options are only set when F is pressed.
+- **Checked:** with controller hints, the library, its menu, the playback
+  controls and menu are the same pixels as v0.12.0's at 1280x800 and 4K.
+  Switching, F, volume and mute on a virtual X screen without gamescope.
+- **Later:** mouse and touchpad (in the roadmap); typing to jump to a title
+  (most letters are keys already).

@@ -15,6 +15,7 @@ end
 
 local util = require "dvp.util"
 local config = require "dvp.config"
+local Controls = require "dvp.controls"
 local ui = require "dvp.ui"
 local input = require "dvp.input"
 local Display = require "dvp.display"
@@ -102,6 +103,8 @@ end
 -- Without a data folder choices are remembered only until the app closes.
 local memory_dir = cfg.playback.remember_settings and opts.data_dir or nil
 local display = Display.new(cfg, memory_dir)
+local controls = Controls.new(cfg.interface.button_hints, display.device, display.gamescope, memory_dir)
+ui.keyboard = controls.keyboard
 display:apply_profile()
 apply_playback_options()
 
@@ -311,35 +314,65 @@ local function quit_dialog()
     })
 end
 
-local function help()
+local function help_items()
     local function row(label, value) return {label = label, value = value} end
     local function header(label) return {label = label, header = true} end
-    menu:open({
-        title = "Controls",
-        style = "side",
-        items = {
+    local short, long = cfg.playback.seek_short, cfg.playback.seek_long
+    if ui.keyboard then
+        return {
             header("Library"),
-            row("A", "Open / play"),
+            row("Enter", "Open / play"),
             row("X", "Play from start"),
-            row("B", "Back"),
+            row("Esc", "Back"),
             row("Y", "Sort by name or list order / date"),
-            row("View", "Video info"),
-            row("L1 / R1", "Page up / down"),
+            row("I", "Video info"),
+            row("PgUp / PgDn", "Page up / down"),
+            row("Home / End", "First / last"),
             header("Playback"),
-            row("A", "Play / pause"),
-            row("D-pad ← →", string.format("Seek −%ds / +%ds", cfg.playback.seek_short, cfg.playback.seek_short)),
-            row("L1 / R1", string.format("Seek −%ds / +%ds", cfg.playback.seek_long, cfg.playback.seek_long)),
-            row("L2 / R2", "Previous / next chapter (R2 skips an intro or credits)"),
-            row("D-pad ↑ ↓", "Volume"),
-            row("Right stick ↑ ↓", "Speed +0.1 / −0.1"),
-            row("R3", "Normal speed / the last one set"),
-            row("X / Y", "Subtitles / audio"),
-            row("View", "Playback info"),
-            row("Menu", "Playback menu"),
-            row("B", "Close messages and controls, then stop"),
+            row("Space", "Play / pause"),
+            row("← →", string.format("Seek −%ds / +%ds", short, short)),
+            row("PgUp / PgDn", string.format("Seek −%ds / +%ds", long, long)),
+            row("Home / End", "Previous / next chapter (End skips an intro or credits)"),
+            row("↑ ↓ or 0 / 9", "Volume"),
+            row("U", "Mute"),
+            row("] / [", "Speed +0.1 / −0.1"),
+            row("\\", "Normal speed / the last one set"),
+            row("S / A", "Subtitles / audio"),
+            row("I", "Playback info"),
+            row("M", "Playback menu"),
+            row("Esc", "Close messages and controls, then stop"),
+            header("Anywhere"),
+            row("F", "Full screen / window"),
+            row("Ctrl + Q", "Quit"),
             {label = "Close", action = function() end},
-        },
-    })
+        }
+    end
+    return {
+        header("Library"),
+        row("A", "Open / play"),
+        row("X", "Play from start"),
+        row("B", "Back"),
+        row("Y", "Sort by name or list order / date"),
+        row("View", "Video info"),
+        row("L1 / R1", "Page up / down"),
+        header("Playback"),
+        row("A", "Play / pause"),
+        row("D-pad ← →", string.format("Seek −%ds / +%ds", short, short)),
+        row("L1 / R1", string.format("Seek −%ds / +%ds", long, long)),
+        row("L2 / R2", "Previous / next chapter (R2 skips an intro or credits)"),
+        row("D-pad ↑ ↓", "Volume"),
+        row("Right stick ↑ ↓", "Speed +0.1 / −0.1"),
+        row("R3", "Normal speed / the last one set"),
+        row("X / Y", "Subtitles / audio"),
+        row("View", "Playback info"),
+        row("Menu", "Playback menu"),
+        row("B", "Close messages and controls, then stop"),
+        {label = "Close", action = function() end},
+    }
+end
+
+local function help()
+    menu:open({title = "Controls", style = "side", items = help_items(), rebuild = help_items})
 end
 
 local ctx = {
@@ -468,9 +501,31 @@ end
 -- Input routing
 ---------------------------------------------------------------------------
 
+-- Everything on screen again: another size, or other button hints.
+local function redraw()
+    if state.screen == "browser" then browser:render() else player:render() end
+    player:render_marker()
+    player:render_info()
+    menu:render()
+end
+
+-- F: a window instead of full screen, and back. Not in game mode, where the
+-- screen is the app's. The window keeps its size from one video to the next.
+local function toggle_fullscreen()
+    if display.gamescope then return end
+    if mp.get_property_bool("fullscreen", true) then
+        mp.set_property("auto-window-resize", "no")
+        mp.set_property("autofit", "75%x75%")
+    end
+    mp.commandv("cycle", "fullscreen")
+end
+
 input.init(function(action)
     if action == "quit" then
         quit()
+        return
+    elseif action == "fullscreen" then
+        toggle_fullscreen()
         return
     end
     if input.PLAYBACK_ONLY[action] and state.screen ~= "player" then return end
@@ -493,6 +548,11 @@ input.init(function(action)
     else
         browser:handle(action)
     end
+end, function(kind)
+    if not controls:used(kind) then return end
+    ui.keyboard = controls.keyboard
+    redraw()
+    menu:refresh()   -- (the Controls panel's rows)
 end)
 
 ---------------------------------------------------------------------------
@@ -722,10 +782,7 @@ end)
 mp.observe_property("osd-dimensions", "native", function(_, d)
     -- (Video info of an online video asks yt-dlp for this screen's format.)
     if type(d) == "table" and (d.h or 0) > 0 then online.screen_h = d.h end
-    if state.screen == "browser" then browser:render() else player:render() end
-    player:render_marker()
-    player:render_info()
-    menu:render()
+    redraw()
     if dark_layer.visible then set_dark(true) end
 end)
 

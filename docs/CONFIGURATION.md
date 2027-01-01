@@ -118,6 +118,7 @@ plays. Delete a folder to forget its downloads.
 | `overlay_timeout` | seconds | `4` | Auto-hide delay of the playback controls. |
 | `recently_played` | number | `5` | Recently played videos (local and Plex) listed on the start screen, below the sources (`0` hides the list). Menu → *Remove from recently played* hides one. |
 | `accent_color` | `RRGGBB` | `1A9FFF` | Highlight color. |
+| `button_hints` | `auto` \| `controller` \| `keyboard` | `auto` | What the hints and *Controls* show (D118). `auto`: what was used last (kept with `[playback] remember_settings`); on a Steam Deck, and in game mode on any device, always the controller's buttons. |
 
 ## Rendering quality compared
 

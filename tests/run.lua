@@ -2026,6 +2026,13 @@ do
         end
     end
     eq("each key is bound once", twice, nil)
+    -- What a key says about the device in use (D118)
+    eq("kind: controller", Input.kind("GAMEPAD_ACTION_DOWN"), "controller")
+    eq("kind: keyboard", Input.kind("ENTER"), "keyboard")
+    eq("kind: a letter", Input.kind("p"), "keyboard")
+    for _, key in ipairs({"WHEEL_UP", "MBTN_BACK", "PLAYPAUSE", "NEXT", "CLOSE_WIN"}) do
+        eq("kind: neither, " .. key, Input.kind(key), nil)
+    end
     for action in pairs(Input.PLAYBACK_ONLY) do check("keys for " .. action, Input.KEYS[action] ~= nil) end
     check("trigger keys are analog only", Input.ANALOG.GAMEPAD_RIGHT_TRIGGER and Input.ANALOG.GAMEPAD_LEFT_TRIGGER
         and not Input.ANALOG.END)
@@ -3686,6 +3693,52 @@ do
     eq("quality: a bad file", display.new(cfg, dir).quality_choice, "auto")
     eq("quality: no data folder", display.new(cfg).quality_choice, "auto")
     untouched()
+end
+
+-- Button hints: controller or keyboard (D118)
+do
+    local Controls, uim = require "dvp.controls", require "dvp.ui"
+    eq("hints: desktop", Controls.mode("auto", "tv", false), "follow")
+    eq("hints: game mode", Controls.mode("auto", "tv", true), "controller")
+    eq("hints: Deck, desktop mode", Controls.mode("auto", "deck-oled", false), "controller")
+    eq("hints: Deck LCD, desktop mode", Controls.mode("auto", "deck-lcd", false), "controller")
+    eq("hints: set to keyboard", Controls.mode("keyboard", "deck-oled", true), "keyboard")
+    eq("hints: set to controller", Controls.mode("controller", "tv", false), "controller")
+    local deck = Controls.new("auto", "deck-oled", true)
+    check("hints: a key on a Deck changes nothing", not deck:used("keyboard") and not deck.keyboard)
+    local dir = os.tmpname(); os.remove(dir); util.mkdir_p(dir)
+    local c = Controls.new("auto", "tv", false, dir)
+    check("hints: controller at first", not c.keyboard and not c:used("controller") and not c:used(nil))
+    check("hints: a key", c:used("keyboard") and c.keyboard and not c:used("keyboard"))
+    check("hints: kept", Controls.new("auto", "tv", false, dir).keyboard)
+    check("hints: kept, not for game mode", not Controls.new("auto", "tv", true, dir).keyboard)
+    check("hints: back to the controller", c:used("controller") and not Controls.new("auto", "tv", false, dir).keyboard)
+    util.write_file_atomic(dir .. "/controls.json", "[1")
+    check("hints: a bad file", not Controls.new("auto", "tv", false, dir).keyboard)
+    eq("hints: setting", config.from_text("[interface]\nbutton_hints = keyboard\n").interface.button_hints, "keyboard")
+    local bar = {{"A", "Play"}, {"L1", "−60s"}, {"X", "Subtitles", "S"}}
+    local pad = uim.hints_width(bar)
+    uim.keyboard = true
+    check("hints: key names take more room", uim.hints_width(bar) > pad)
+    local function drawn(o) local a = uim.ass(); a:hints(bar, 1000, 50, o); return a:build() end
+    local text = drawn()
+    check("hints: key names", text:find("Enter", 1, true) and text:find("PgUp", 1, true) and not text:find("L1", 1, true))
+    check("hints: a narrow window", drawn({max_w = 150}) ~= text and drawn({max_w = 5000}) == text)
+    uim.keyboard = false
+    text = drawn()
+    check("hints: a controller's, whatever the width", text:find("L1", 1, true) and not text:find("Enter", 1, true)
+        and drawn({max_w = 150}) == text)
+    -- Turning it up ends a mute: a controller has no button for it
+    local P = require "dvp.player"
+    local gn, sn, sb, unmuted = mp.get_property_number, mp.set_property_number, mp.set_property_bool, 0
+    mp.get_property_number = function() return 50 end
+    mp.set_property_number = function() end
+    mp.set_property_bool = function(k, v) if k == "mute" and v == false then unmuted = unmuted + 1 end end
+    local p = setmetatable({cfg = {playback = {volume_max = 100}}, ctx = {toast = function() end},
+                            show_overlay = function() end}, {__index = P})
+    p:change_volume(-5); eq("mute: kept when turned down", unmuted, 0)
+    p:change_volume(5); eq("mute: ends when turned up", unmuted, 1)
+    mp.get_property_number, mp.set_property_number, mp.set_property_bool = gn, sn, sb
 end
 
 print(string.format("%d checks, %d failures", count, failures))

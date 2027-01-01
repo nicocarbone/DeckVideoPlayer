@@ -86,6 +86,7 @@ local SCHEMA = {
         overlay_timeout  = {default = 4, type = "number"},
         recently_played  = {default = 5, type = "number"},
         accent_color     = {default = "1A9FFF", type = "string"},
+        button_hints     = {default = "auto", type = "enum", values = {"auto", "controller", "keyboard"}},
     },
 }
 
